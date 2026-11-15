@@ -1,0 +1,308 @@
+﻿class DeliveryPartnerModel {
+  final int? id;
+  final String name;
+  final String phone;
+  final int? cityId;
+  final String? cityName;
+  final String? vehicleNumber;
+  final String? drivingLicenseNumber;
+  final int? age;
+  final bool isAvailable;
+  final double? latitude;
+  final double? longitude;
+  final String? status;
+
+  DeliveryPartnerModel({
+    this.id,
+    required this.name,
+    required this.phone,
+    this.cityId,
+    this.cityName,
+    this.vehicleNumber,
+    this.drivingLicenseNumber,
+    this.age,
+    this.isAvailable = true,
+    this.latitude,
+    this.longitude,
+    this.status,
+  });
+
+  factory DeliveryPartnerModel.fromJson(Map<String, dynamic> json) {
+    return DeliveryPartnerModel(
+      id: json['id'] != null ? int.tryParse(json['id'].toString()) : null,
+      name: json['name']?.toString() ?? '',
+      phone: json['phone']?.toString() ?? '',
+      cityId: json['cityId'] != null ? int.tryParse(json['cityId'].toString()) : null,
+      cityName: json['cityName']?.toString() ?? json['city']?.toString(),
+      vehicleNumber: json['vehicleNumber']?.toString() ?? json['vehicle_number']?.toString(),
+      drivingLicenseNumber: json['drivingLicenseNumber']?.toString() ?? json['driving_license_number']?.toString(),
+      age: json['age'] != null ? int.tryParse(json['age'].toString()) : null,
+      isAvailable: json['isAvailable'] == true || json['available'] == true || json['is_available'] == true,
+      latitude: json['latitude'] != null ? double.tryParse(json['latitude'].toString()) : null,
+      longitude: json['longitude'] != null ? double.tryParse(json['longitude'].toString()) : null,
+      status: json['status']?.toString() ?? json['approvalStatus']?.toString(),
+    );
+  }
+
+  Map<String, dynamic> toJson() {
+    return {
+      if (id != null) 'id': id,
+      'name': name,
+      'phone': phone,
+      if (cityId != null) 'cityId': cityId,
+      if (cityName != null) 'cityName': cityName,
+      if (vehicleNumber != null) 'vehicleNumber': vehicleNumber,
+      if (drivingLicenseNumber != null) 'drivingLicenseNumber': drivingLicenseNumber,
+      if (age != null) 'age': age,
+      'isAvailable': isAvailable,
+      if (latitude != null) 'latitude': latitude,
+      if (longitude != null) 'longitude': longitude,
+      if (status != null) 'status': status,
+    };
+  }
+}
+
+class CityModel {
+  final dynamic id;
+  final String name;
+  final String? state;
+
+  CityModel({
+    required this.id,
+    required this.name,
+    this.state,
+  });
+
+  factory CityModel.fromJson(Map<String, dynamic> json) {
+    return CityModel(
+      id: json['id'] is int ? json['id'] as int : (int.tryParse(json['id']?.toString() ?? '') ?? 0),
+      name: json['name']?.toString() ?? '',
+      state: json['state']?.toString(),
+    );
+  }
+
+  Map<String, dynamic> toJson() {
+    return {
+      'id': id,
+      'name': name,
+      if (state != null) 'state': state,
+    };
+  }
+}
+
+class OrderItemModel {
+  final String? id;
+  final String itemName;
+  final int quantity;
+  final double price;
+
+  OrderItemModel({
+    this.id,
+    required this.itemName,
+    required this.quantity,
+    required this.price,
+  });
+
+  factory OrderItemModel.fromJson(Map<String, dynamic> json) {
+    return OrderItemModel(
+      id: json['id']?.toString() ?? json['uuid']?.toString(),
+      itemName: json['itemName']?.toString() ?? json['name']?.toString() ?? json['foodName']?.toString() ?? json['title']?.toString() ?? 'Item',
+      quantity: json['quantity'] != null ? (int.tryParse(json['quantity'].toString()) ?? 1) : 1,
+      price: json['price'] != null ? (double.tryParse(json['price'].toString()) ?? 0.0) : 0.0,
+    );
+  }
+
+  Map<String, dynamic> toJson() {
+    return {
+      if (id != null) 'id': id,
+      'itemName': itemName,
+      'quantity': quantity,
+      'price': price,
+    };
+  }
+}
+
+class OrderModel {
+  final String id; // UUID or String ID from Spring Boot
+  final String orderNumber;
+  final String customerName;
+  final String customerPhone;
+  final String customerAddress;
+  final double? customerLatitude;
+  final double? customerLongitude;
+  final String restaurantName;
+  final String restaurantPhone;
+  final String restaurantAddress;
+  final double? restaurantLatitude;
+  final double? restaurantLongitude;
+  final String status;
+  final double totalAmount;
+  final String paymentMethod;
+  final String paymentStatus;
+  final String createdAt;
+  final List<OrderItemModel> items;
+
+  OrderModel({
+    required this.id,
+    required this.orderNumber,
+    required this.customerName,
+    required this.customerPhone,
+    required this.customerAddress,
+    this.customerLatitude,
+    this.customerLongitude,
+    required this.restaurantName,
+    required this.restaurantPhone,
+    required this.restaurantAddress,
+    this.restaurantLatitude,
+    this.restaurantLongitude,
+    required this.status,
+    required this.totalAmount,
+    required this.paymentMethod,
+    required this.paymentStatus,
+    required this.createdAt,
+    required this.items,
+  });
+
+  factory OrderModel.fromJson(Map<String, dynamic> json) {
+    var rawItems = json['items'] ?? json['orderItems'] ?? json['foodItems'] ?? json['orderDetails'] ?? [];
+    List<OrderItemModel> itemsList = [];
+    if (rawItems is List) {
+      itemsList = rawItems.whereType<Map<String, dynamic>>().map((item) => OrderItemModel.fromJson(item)).toList();
+    }
+
+    String parsedId = json['id']?.toString() ??
+        json['uuid']?.toString() ??
+        json['orderId']?.toString() ??
+        '';
+
+    String ordNum = json['orderNumber']?.toString() ??
+        json['orderNo']?.toString() ??
+        (parsedId.length > 8 ? '#${parsedId.substring(0, 8)}' : '#$parsedId');
+
+    // Customer parsing
+    String custName = json['customerName']?.toString() ??
+        json['userName']?.toString() ??
+        json['customer']?['name']?.toString() ??
+        json['user']?['name']?.toString() ??
+        json['customer']?['fullName']?.toString() ??
+        'Customer';
+
+    String custPhone = json['customerPhone']?.toString() ??
+        json['userPhone']?.toString() ??
+        json['customer']?['phone']?.toString() ??
+        json['user']?['phone']?.toString() ??
+        json['customer']?['mobile']?.toString() ??
+        '';
+
+    String custAddress = json['customerAddress']?.toString() ??
+        json['deliveryAddress']?.toString() ??
+        json['address']?.toString() ??
+        json['customer']?['address']?.toString() ??
+        '';
+
+    double? custLat = json['customerLatitude'] != null
+        ? double.tryParse(json['customerLatitude'].toString())
+        : (json['customerLat'] != null
+            ? double.tryParse(json['customerLat'].toString())
+            : (json['latitude'] != null
+                ? double.tryParse(json['latitude'].toString())
+                : (json['customer']?['latitude'] != null ? double.tryParse(json['customer']!['latitude'].toString()) : null)));
+
+    double? custLng = json['customerLongitude'] != null
+        ? double.tryParse(json['customerLongitude'].toString())
+        : (json['customerLng'] != null
+            ? double.tryParse(json['customerLng'].toString())
+            : (json['longitude'] != null
+                ? double.tryParse(json['longitude'].toString())
+                : (json['customer']?['longitude'] != null ? double.tryParse(json['customer']!['longitude'].toString()) : null)));
+
+    // Restaurant parsing
+    String restName = json['restaurantName']?.toString() ??
+        json['shopName']?.toString() ??
+        json['restaurant']?['name']?.toString() ??
+        json['shop']?['name']?.toString() ??
+        'Restaurant';
+
+    String restPhone = json['restaurantPhone']?.toString() ??
+        json['shopPhone']?.toString() ??
+        json['restaurant']?['phone']?.toString() ??
+        json['shop']?['phone']?.toString() ??
+        json['restaurant']?['mobile']?.toString() ??
+        '';
+
+    String restAddress = json['restaurantAddress']?.toString() ??
+        json['shopAddress']?.toString() ??
+        json['restaurant']?['address']?.toString() ??
+        json['shop']?['address']?.toString() ??
+        '';
+
+    double? restLat = json['restaurantLatitude'] != null
+        ? double.tryParse(json['restaurantLatitude'].toString())
+        : (json['restaurantLat'] != null
+            ? double.tryParse(json['restaurantLat'].toString())
+            : (json['shopLat'] != null
+                ? double.tryParse(json['shopLat'].toString())
+                : (json['restaurant']?['latitude'] != null ? double.tryParse(json['restaurant']!['latitude'].toString()) : null)));
+
+    double? restLng = json['restaurantLongitude'] != null
+        ? double.tryParse(json['restaurantLongitude'].toString())
+        : (json['restaurantLng'] != null
+            ? double.tryParse(json['restaurantLng'].toString())
+            : (json['shopLng'] != null
+                ? double.tryParse(json['shopLng'].toString())
+                : (json['restaurant']?['longitude'] != null ? double.tryParse(json['restaurant']!['longitude'].toString()) : null)));
+
+    double amount = 0.0;
+    if (json['totalAmount'] != null) {
+      amount = double.tryParse(json['totalAmount'].toString()) ?? 0.0;
+    } else if (json['amount'] != null) {
+      amount = double.tryParse(json['amount'].toString()) ?? 0.0;
+    } else if (json['totalPrice'] != null) {
+      amount = double.tryParse(json['totalPrice'].toString()) ?? 0.0;
+    }
+
+    return OrderModel(
+      id: parsedId,
+      orderNumber: ordNum,
+      customerName: custName,
+      customerPhone: custPhone,
+      customerAddress: custAddress,
+      customerLatitude: custLat,
+      customerLongitude: custLng,
+      restaurantName: restName,
+      restaurantPhone: restPhone,
+      restaurantAddress: restAddress,
+      restaurantLatitude: restLat,
+      restaurantLongitude: restLng,
+      status: json['status']?.toString() ?? json['orderStatus']?.toString() ?? 'PENDING',
+      totalAmount: amount,
+      paymentMethod: json['paymentMethod']?.toString() ?? json['paymentMode']?.toString() ?? 'CASH',
+      paymentStatus: json['paymentStatus']?.toString() ?? 'PENDING',
+      createdAt: json['createdAt']?.toString() ?? json['orderTime']?.toString() ?? '',
+      items: itemsList,
+    );
+  }
+
+  Map<String, dynamic> toJson() {
+    return {
+      'id': id,
+      'orderNumber': orderNumber,
+      'customerName': customerName,
+      'customerPhone': customerPhone,
+      'customerAddress': customerAddress,
+      'customerLatitude': customerLatitude,
+      'customerLongitude': customerLongitude,
+      'restaurantName': restaurantName,
+      'restaurantPhone': restaurantPhone,
+      'restaurantAddress': restaurantAddress,
+      'restaurantLatitude': restaurantLatitude,
+      'restaurantLongitude': restaurantLongitude,
+      'status': status,
+      'totalAmount': totalAmount,
+      'paymentMethod': paymentMethod,
+      'paymentStatus': paymentStatus,
+      'createdAt': createdAt,
+      'items': items.map((e) => e.toJson()).toList(),
+    };
+  }
+}
