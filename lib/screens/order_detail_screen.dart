@@ -4,7 +4,7 @@ import '../models/models.dart';
 import '../services/api_service.dart';
 
 class OrderDetailScreen extends StatefulWidget {
-  final dynamic orderId;
+  final String orderId;
   final String phone;
   final OrderModel? initialOrder;
 
@@ -80,14 +80,15 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
 
   Future<void> _openNavigation(double? lat, double? lng, String address) async {
     Uri mapUri;
-    if (lat != null && lng != null) {
-      mapUri = Uri.parse('https://www.google.com/maps/search/?api=1&query=$lat,$lng');
+    if (lat != null && lng != null && lat != 0.0 && lng != 0.0) {
+      // Direct turn-by-turn driving navigation to exact GPS coordinates
+      mapUri = Uri.parse('https://www.google.com/maps/dir/?api=1&destination=$lat,$lng&travelmode=driving');
     } else if (address.isNotEmpty) {
       final encodedAddress = Uri.encodeComponent(address);
-      mapUri = Uri.parse('https://www.google.com/maps/search/?api=1&query=$encodedAddress');
+      mapUri = Uri.parse('https://www.google.com/maps/dir/?api=1&destination=$encodedAddress&travelmode=driving');
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Navigation coordinates/address not available')),
+        const SnackBar(content: Text('Navigation location coordinates or address not available')),
       );
       return;
     }

@@ -63,7 +63,7 @@
 }
 
 class CityModel {
-  final dynamic id;
+  final int id;
   final String name;
   final String? state;
 
@@ -163,6 +163,12 @@ class OrderModel {
     required this.items,
   });
 
+  static double? _parseCoord(dynamic value) {
+    if (value == null) return null;
+    final parsed = double.tryParse(value.toString());
+    return (parsed != null && parsed != 0.0) ? parsed : null;
+  }
+
   factory OrderModel.fromJson(Map<String, dynamic> json) {
     var rawItems = json['items'] ?? json['orderItems'] ?? json['foodItems'] ?? json['orderDetails'] ?? [];
     List<OrderItemModel> itemsList = [];
@@ -200,21 +206,25 @@ class OrderModel {
         json['customer']?['address']?.toString() ??
         '';
 
-    double? custLat = json['customerLatitude'] != null
-        ? double.tryParse(json['customerLatitude'].toString())
-        : (json['customerLat'] != null
-            ? double.tryParse(json['customerLat'].toString())
-            : (json['latitude'] != null
-                ? double.tryParse(json['latitude'].toString())
-                : (json['customer']?['latitude'] != null ? double.tryParse(json['customer']!['latitude'].toString()) : null)));
+    double? custLat = _parseCoord(json['customerLatitude']) ??
+        _parseCoord(json['customerLat']) ??
+        _parseCoord(json['deliveryLatitude']) ??
+        _parseCoord(json['deliveryLat']) ??
+        _parseCoord(json['latitude']) ??
+        _parseCoord(json['customer']?['latitude']) ??
+        _parseCoord(json['customer']?['lat']) ??
+        _parseCoord(json['user']?['latitude']) ??
+        _parseCoord(json['user']?['lat']);
 
-    double? custLng = json['customerLongitude'] != null
-        ? double.tryParse(json['customerLongitude'].toString())
-        : (json['customerLng'] != null
-            ? double.tryParse(json['customerLng'].toString())
-            : (json['longitude'] != null
-                ? double.tryParse(json['longitude'].toString())
-                : (json['customer']?['longitude'] != null ? double.tryParse(json['customer']!['longitude'].toString()) : null)));
+    double? custLng = _parseCoord(json['customerLongitude']) ??
+        _parseCoord(json['customerLng']) ??
+        _parseCoord(json['deliveryLongitude']) ??
+        _parseCoord(json['deliveryLng']) ??
+        _parseCoord(json['longitude']) ??
+        _parseCoord(json['customer']?['longitude']) ??
+        _parseCoord(json['customer']?['lng']) ??
+        _parseCoord(json['user']?['longitude']) ??
+        _parseCoord(json['user']?['lng']);
 
     // Restaurant parsing
     String restName = json['restaurantName']?.toString() ??
@@ -236,21 +246,23 @@ class OrderModel {
         json['shop']?['address']?.toString() ??
         '';
 
-    double? restLat = json['restaurantLatitude'] != null
-        ? double.tryParse(json['restaurantLatitude'].toString())
-        : (json['restaurantLat'] != null
-            ? double.tryParse(json['restaurantLat'].toString())
-            : (json['shopLat'] != null
-                ? double.tryParse(json['shopLat'].toString())
-                : (json['restaurant']?['latitude'] != null ? double.tryParse(json['restaurant']!['latitude'].toString()) : null)));
+    double? restLat = _parseCoord(json['restaurantLatitude']) ??
+        _parseCoord(json['restaurantLat']) ??
+        _parseCoord(json['shopLatitude']) ??
+        _parseCoord(json['shopLat']) ??
+        _parseCoord(json['restaurant']?['latitude']) ??
+        _parseCoord(json['restaurant']?['lat']) ??
+        _parseCoord(json['shop']?['latitude']) ??
+        _parseCoord(json['shop']?['lat']);
 
-    double? restLng = json['restaurantLongitude'] != null
-        ? double.tryParse(json['restaurantLongitude'].toString())
-        : (json['restaurantLng'] != null
-            ? double.tryParse(json['restaurantLng'].toString())
-            : (json['shopLng'] != null
-                ? double.tryParse(json['shopLng'].toString())
-                : (json['restaurant']?['longitude'] != null ? double.tryParse(json['restaurant']!['longitude'].toString()) : null)));
+    double? restLng = _parseCoord(json['restaurantLongitude']) ??
+        _parseCoord(json['restaurantLng']) ??
+        _parseCoord(json['shopLongitude']) ??
+        _parseCoord(json['shopLng']) ??
+        _parseCoord(json['restaurant']?['longitude']) ??
+        _parseCoord(json['restaurant']?['lng']) ??
+        _parseCoord(json['shop']?['longitude']) ??
+        _parseCoord(json['shop']?['lng']);
 
     double amount = 0.0;
     if (json['totalAmount'] != null) {
