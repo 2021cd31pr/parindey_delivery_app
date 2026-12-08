@@ -24,6 +24,11 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
   bool _isLoadingOrders = true;
   String? _partnerName;
 
+  // Notification State
+  int _unreadNotificationCount = 0;
+  List<Map<String, dynamic>> _notifications = [];
+  StreamSubscription? _sseSubscription;
+
   // GPS Tracking State
   Position? _currentPosition;
   bool _isGpsActive = false;
@@ -36,12 +41,14 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
     _loadPartnerInfo();
     _fetchOrders();
     _initGpsTracking();
+    _initNotifications();
   }
 
   @override
   void dispose() {
     _tabController.dispose();
     _locationTimer?.cancel();
+    _sseSubscription?.cancel();
     super.dispose();
   }
 
@@ -52,24 +59,40 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
     });
   }
 
+  Future<void> _initNotifications() async {
+    _fetchUnreadCount();
+    _connectSse();
+  }
+
+  Future<void> _fetchUnreadCount() async {
+    final count = await ApiService.getUnreadNotificationCount(widget.phone);
+    if (mounted) {
+      setState(() => _unreadNotificationCount = count);
+    }
+  }
+
+  void _connectSse() {
+    _sseSubscription?.cancel();
+    _sseSubscription = ApiService.connectNotificationSse(widget.phone).listen((data) {
+      if (mounted) {
+        _fetchUnreadCount();
+        _fetchOrders();
+      }
+    });
+  }
+
   Future<void> _initGpsTracking() async {
     try {
       bool serviceEnabled = await Geolocator.isLocationServiceEnabled();
-      if (!serviceEnabled) {
-        return;
-      }
+      if (!serviceEnabled) return;
 
       LocationPermission permission = await Geolocator.checkPermission();
       if (permission == LocationPermission.denied) {
         permission = await Geolocator.requestPermission();
-        if (permission == LocationPermission.denied) {
-          return;
-        }
+        if (permission == LocationPermission.denied) return;
       }
 
-      if (permission == LocationPermission.deniedForever) {
-        return;
-      }
+      if (permission == LocationPermission.deniedForever) return;
 
       Position position = await Geolocator.getCurrentPosition(
         desiredAccuracy: LocationAccuracy.high,
@@ -82,10 +105,8 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
         });
       }
 
-      // Sync position to backend
       _syncLocation(position.latitude, position.longitude);
 
-      // Periodic 30-second sync while online
       _locationTimer?.cancel();
       _locationTimer = Timer.periodic(const Duration(seconds: 30), (timer) async {
         if (_isAvailable && mounted) {
@@ -135,6 +156,160 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
         ),
       );
     }
+  }
+
+  void _showNotificationsSheet() async {
+    final notifs = await ApiService.getNotifications(widget.phone);
+    if (!mounted) return;
+
+    setState(() {
+      _notifications = notifs;
+    });
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (context, setSheetState) => Container(
+          height: MediaQuery.of(context).size.height * 0.7,
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Text(
+                    'In-App Notifications',
+                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                  ),
+                  if (_notifications.isNotEmpty)
+                    TextButton(
+                      onPressed: () async {
+                        await ApiService.markAllNotificationsRead(widget.phone);
+                        final fresh = await ApiService.getNotifications(widget.phone);
+                        if (mounted) {
+                          setState(() => _unreadNotificationCount = 0);
+                          setSheetState(() => _notifications = fresh);
+                        }
+                      },
+                      child: const Text('Mark All Read'),
+                    ),
+                ],
+              ),
+              const Divider(),
+              Expanded(
+                child: _notifications.isEmpty
+                    ? const Center(child: Text('No notifications right now.'))
+                    : ListView.builder(
+                        itemCount: _notifications.length,
+                        itemBuilder: (context, i) {
+                          final item = _notifications[i];
+                          final isRead = item['read'] == true || item['isRead'] == true;
+                          return ListTile(
+                            leading: Icon(
+                              isRead ? Icons.notifications_none : Icons.notifications_active,
+                              color: isRead ? Colors.grey : Colors.deepOrange,
+                            ),
+                            title: Text(
+                              item['title']?.toString() ?? 'Notification',
+                              style: TextStyle(
+                                fontWeight: isRead ? FontWeight.normal : FontWeight.bold,
+                              ),
+                            ),
+                            subtitle: Text(item['message']?.toString() ?? item['body']?.toString() ?? ''),
+                            onTap: () async {
+                              final id = item['id']?.toString();
+                              if (id != null && id.isNotEmpty) {
+                                await ApiService.markNotificationRead(id);
+                                _fetchUnreadCount();
+                              }
+                            },
+                          );
+                        },
+                      ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _showEarningsSheet() async {
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const Center(child: CircularProgressIndicator()),
+    );
+
+    final data = await ApiService.getRiderEarningsByPhone(widget.phone);
+
+    if (!mounted) return;
+    Navigator.pop(context); // Close loading dialog
+
+    showModalBottomSheet(
+      context: context,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+      ),
+      builder: (ctx) => Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(color: Colors.green[50], shape: BoxShape.circle),
+                  child: const Icon(Icons.account_balance_wallet, color: Colors.green),
+                ),
+                const SizedBox(width: 12),
+                const Text(
+                  'Rider Earnings Summary',
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                ),
+              ],
+            ),
+            const Divider(height: 24),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Total Deliveries Completed'),
+              trailing: Text(
+                '${data?['totalDeliveries'] ?? data?['completedOrders'] ?? _deliveredOrders.length}',
+                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+              ),
+            ),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Total Earnings'),
+              trailing: Text(
+                '₹${data?['totalEarnings'] ?? data?['amount'] ?? '0.00'}',
+                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18, color: Colors.green),
+              ),
+            ),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Payout Status'),
+              trailing: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(color: Colors.blue[50], borderRadius: BorderRadius.circular(12)),
+                child: Text(
+                  '${data?['payoutStatus'] ?? "ACTIVE"}',
+                  style: const TextStyle(color: Colors.blue, fontWeight: FontWeight.bold, fontSize: 12),
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+          ],
+        ),
+      ),
+    );
   }
 
   void _logout() async {
@@ -203,10 +378,39 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
         ),
         actions: [
           IconButton(
+            icon: const Icon(Icons.account_balance_wallet_outlined),
+            tooltip: 'Rider Earnings',
+            onPressed: _showEarningsSheet,
+          ),
+          Stack(
+            alignment: Alignment.center,
+            children: [
+              IconButton(
+                icon: const Icon(Icons.notifications_outlined),
+                tooltip: 'In-App Notifications',
+                onPressed: _showNotificationsSheet,
+              ),
+              if (_unreadNotificationCount > 0)
+                Positioned(
+                  top: 8,
+                  right: 8,
+                  child: CircleAvatar(
+                    radius: 8,
+                    backgroundColor: Colors.amber,
+                    child: Text(
+                      '$_unreadNotificationCount',
+                      style: const TextStyle(fontSize: 10, color: Colors.black, fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          IconButton(
             icon: const Icon(Icons.refresh),
             tooltip: 'Refresh Orders',
             onPressed: () {
               _fetchOrders();
+              _fetchUnreadCount();
               _initGpsTracking();
             },
           ),
@@ -484,8 +688,27 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Icon(Icons.storefront, color: Colors.deepOrange, size: 20),
-                        const SizedBox(width: 8),
+                        if (order.restaurantImage.isNotEmpty) ...[
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(8),
+                            child: Image.network(
+                              order.restaurantImage,
+                              width: 44,
+                              height: 44,
+                              fit: BoxFit.cover,
+                              errorBuilder: (_, __, ___) => Container(
+                                width: 44,
+                                height: 44,
+                                color: Colors.deepOrange[50],
+                                child: const Icon(Icons.storefront, color: Colors.deepOrange),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                        ] else ...[
+                          const Icon(Icons.storefront, color: Colors.deepOrange, size: 22),
+                          const SizedBox(width: 8),
+                        ],
                         Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,

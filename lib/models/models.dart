@@ -1,4 +1,6 @@
-﻿class DeliveryPartnerModel {
+﻿import '../services/api_service.dart';
+
+class DeliveryPartnerModel {
   final int? id;
   final String name;
   final String phone;
@@ -95,20 +97,24 @@ class OrderItemModel {
   final String itemName;
   final int quantity;
   final double price;
+  final String imageUrl;
 
   OrderItemModel({
     this.id,
     required this.itemName,
     required this.quantity,
     required this.price,
+    this.imageUrl = '',
   });
 
   factory OrderItemModel.fromJson(Map<String, dynamic> json) {
+    final rawImg = json['imageUrl']?.toString() ?? json['image']?.toString() ?? json['itemImage']?.toString();
     return OrderItemModel(
       id: json['id']?.toString() ?? json['uuid']?.toString(),
       itemName: json['itemName']?.toString() ?? json['name']?.toString() ?? json['foodName']?.toString() ?? json['title']?.toString() ?? 'Item',
       quantity: json['quantity'] != null ? (int.tryParse(json['quantity'].toString()) ?? 1) : 1,
       price: json['price'] != null ? (double.tryParse(json['price'].toString()) ?? 0.0) : 0.0,
+      imageUrl: ApiService.resolveImageUrl(rawImg, width: 300),
     );
   }
 
@@ -118,6 +124,7 @@ class OrderItemModel {
       'itemName': itemName,
       'quantity': quantity,
       'price': price,
+      if (imageUrl.isNotEmpty) 'imageUrl': imageUrl,
     };
   }
 }
@@ -133,6 +140,7 @@ class OrderModel {
   final String restaurantName;
   final String restaurantPhone;
   final String restaurantAddress;
+  final String restaurantImage;
   final double? restaurantLatitude;
   final double? restaurantLongitude;
   final String status;
@@ -153,6 +161,7 @@ class OrderModel {
     required this.restaurantName,
     required this.restaurantPhone,
     required this.restaurantAddress,
+    this.restaurantImage = '',
     this.restaurantLatitude,
     this.restaurantLongitude,
     required this.status,
@@ -246,6 +255,13 @@ class OrderModel {
         json['shop']?['address']?.toString() ??
         '';
 
+    String rawRestImg = json['restaurantImage']?.toString() ??
+        json['shopImage']?.toString() ??
+        json['restaurant']?['imageUrl']?.toString() ??
+        json['restaurant']?['image']?.toString() ??
+        json['shop']?['image']?.toString() ??
+        '';
+
     double? restLat = _parseCoord(json['restaurantLatitude']) ??
         _parseCoord(json['restaurantLat']) ??
         _parseCoord(json['shopLatitude']) ??
@@ -284,6 +300,7 @@ class OrderModel {
       restaurantName: restName,
       restaurantPhone: restPhone,
       restaurantAddress: restAddress,
+      restaurantImage: ApiService.resolveImageUrl(rawRestImg, width: 300),
       restaurantLatitude: restLat,
       restaurantLongitude: restLng,
       status: json['status']?.toString() ?? json['orderStatus']?.toString() ?? 'PENDING',
@@ -307,6 +324,7 @@ class OrderModel {
       'restaurantName': restaurantName,
       'restaurantPhone': restaurantPhone,
       'restaurantAddress': restaurantAddress,
+      if (restaurantImage.isNotEmpty) 'restaurantImage': restaurantImage,
       'restaurantLatitude': restaurantLatitude,
       'restaurantLongitude': restaurantLongitude,
       'status': status,
