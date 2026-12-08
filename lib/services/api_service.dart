@@ -14,9 +14,8 @@ class ApiService {
     if (rawUrl == null || rawUrl.trim().isEmpty) return '';
     String url = rawUrl.trim();
 
-    // Rewrite legacy Render URLs to Railway
     if (url.contains('onrender.com')) {
-      url = url.replaceAll(RegExp(r'https?://[a-zA-Z0-9\.-]*onrender\.com'), baseUrl);
+      url = url.replaceAll(RegExp(r'https?://[a-zA-Z0-9.-]*onrender\.com'), baseUrl);
     } else if (url.startsWith('/')) {
       url = '$baseUrl$url';
     }
@@ -320,7 +319,12 @@ class ApiService {
   }
 
   // PATCH /api/v1/delivery/orders/{orderId}/status
-  static Future<Map<String, dynamic>> updateOrderStatus(String orderId, String status, {String? restaurantId}) async {
+  static Future<Map<String, dynamic>> updateOrderStatus(
+    String orderId,
+    String status, {
+    String? otp,
+    String? restaurantId,
+  }) async {
     if (orderId.isEmpty) {
       return {'success': false, 'message': 'Invalid Order ID'};
     }
@@ -334,7 +338,13 @@ class ApiService {
         Uri.parse('$baseUrl/api/v1/restaurants/$restaurantId/orders/$orderId/status'),
     ];
 
-    final body = jsonEncode({'status': status});
+    final Map<String, dynamic> payload = {'status': status};
+    if (otp != null && otp.trim().isNotEmpty) {
+      payload['otp'] = otp.trim();
+      payload['deliveryOtp'] = otp.trim();
+    }
+
+    final body = jsonEncode(payload);
 
     for (final url in urlsToTry) {
       try {
@@ -342,15 +352,23 @@ class ApiService {
         if (response.statusCode >= 200 && response.statusCode < 300) {
           return {
             'success': true,
-            'message': 'Order status updated to ${status == "DELIVERED" ? "Delivered" : status} successfully!',
+            'message': 'Order marked as ${status == "DELIVERED" ? "Delivered" : status} successfully!',
           };
         } else if (response.statusCode != 404) {
           try {
             final data = jsonDecode(response.body);
             final msg = data['message'] ?? data['error'] ?? 'Failed to update order status';
-            return {'success': false, 'message': msg.toString()};
+            return {
+              'success': false,
+              'message': msg.toString(),
+              'statusCode': response.statusCode,
+            };
           } catch (_) {
-            return {'success': false, 'message': 'Failed to update order status (HTTP ${response.statusCode})'};
+            return {
+              'success': false,
+              'message': 'Failed to update order status (HTTP ${response.statusCode})',
+              'statusCode': response.statusCode,
+            };
           }
         }
       } catch (_) {}

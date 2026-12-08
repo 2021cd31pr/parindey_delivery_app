@@ -81,7 +81,6 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
   Future<void> _openNavigation(double? lat, double? lng, String address) async {
     Uri mapUri;
     if (lat != null && lng != null && lat != 0.0 && lng != 0.0) {
-      // Direct turn-by-turn driving navigation to exact GPS coordinates
       mapUri = Uri.parse('https://www.google.com/maps/dir/?api=1&destination=$lat,$lng&travelmode=driving');
     } else if (address.isNotEmpty) {
       final encodedAddress = Uri.encodeComponent(address);
@@ -109,25 +108,190 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
   }
 
   void _promptMarkAsDelivered() {
-    showDialog(
+    final otpController = TextEditingController();
+    String? dialogError;
+    bool isSubmittingOtp = false;
+
+    showModalBottomSheet(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Confirm Delivery'),
-        content: const Text('Are you sure this order has been delivered to the customer?'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (context, setModalState) => Padding(
+          padding: EdgeInsets.only(
+            bottom: MediaQuery.of(context).viewInsets.bottom + 20,
+            top: 20,
+            left: 20,
+            right: 20,
           ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: Colors.green[700]),
-            onPressed: () {
-              Navigator.pop(ctx);
-              _performStatusUpdate('DELIVERED');
-            },
-            child: const Text('Confirm / Yes, Delivered', style: TextStyle(color: Colors.white)),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: Colors.green[50],
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(Icons.security_rounded, color: Colors.green[700], size: 28),
+                  ),
+                  const SizedBox(width: 12),
+                  const Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Enter Delivery OTP',
+                          style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                        ),
+                        Text(
+                          'Ask the customer for their 4-digit Delivery OTP',
+                          style: TextStyle(fontSize: 12, color: Colors.grey),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 20),
+
+              if (dialogError != null) ...[
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: Colors.red[50],
+                    border: Border.all(color: Colors.red[300]!),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.error_outline, color: Colors.red, size: 20),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          dialogError!,
+                          style: const TextStyle(color: Colors.red, fontSize: 13, fontWeight: FontWeight.w500),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 16),
+              ],
+
+              TextFormField(
+                controller: otpController,
+                autofocus: true,
+                keyboardType: TextInputType.number,
+                maxLength: 4,
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 26, letterSpacing: 12, fontWeight: FontWeight.bold),
+                decoration: InputDecoration(
+                  hintText: '••••',
+                  counterText: '',
+                  prefixIcon: const Icon(Icons.pin_outlined),
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: BorderSide(color: Colors.green[700]!, width: 2),
+                  ),
+                ),
+                onChanged: (val) {
+                  if (dialogError != null) {
+                    setModalState(() => dialogError = null);
+                  } else {
+                    setModalState(() {});
+                  }
+                },
+              ),
+              const SizedBox(height: 20),
+
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.green[700],
+                  padding: const EdgeInsets.symmetric(vertical: 16),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                ),
+                onPressed: (otpController.text.trim().length == 4 && !isSubmittingOtp)
+                    ? () async {
+                        setModalState(() {
+                          isSubmittingOtp = true;
+                          dialogError = null;
+                        });
+
+                        final otp = otpController.text.trim();
+                        final res = await ApiService.updateOrderStatus(
+                          widget.orderId,
+                          'DELIVERED',
+                          otp: otp,
+                        );
+
+                        if (!mounted) return;
+
+                        if (res['success'] == true) {
+                          Navigator.pop(ctx); // Close OTP modal
+
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(res['message'] ?? 'Order marked as Delivered successfully!'),
+                              backgroundColor: Colors.green,
+                              duration: const Duration(seconds: 3),
+                            ),
+                          );
+
+                          setState(() {
+                            if (_order != null) {
+                              _order = OrderModel(
+                                id: _order!.id,
+                                orderNumber: _order!.orderNumber,
+                                customerName: _order!.customerName,
+                                customerPhone: _order!.customerPhone,
+                                customerAddress: _order!.customerAddress,
+                                customerLatitude: _order!.customerLatitude,
+                                customerLongitude: _order!.customerLongitude,
+                                restaurantName: _order!.restaurantName,
+                                restaurantPhone: _order!.restaurantPhone,
+                                restaurantAddress: _order!.restaurantAddress,
+                                restaurantLatitude: _order!.restaurantLatitude,
+                                restaurantLongitude: _order!.restaurantLongitude,
+                                status: 'DELIVERED',
+                                totalAmount: _order!.totalAmount,
+                                paymentMethod: _order!.paymentMethod,
+                                paymentStatus: _order!.paymentStatus,
+                                createdAt: _order!.createdAt,
+                                items: _order!.items,
+                              );
+                            }
+                          });
+
+                          _fetchDetail();
+                        } else {
+                          setModalState(() {
+                            isSubmittingOtp = false;
+                            dialogError = res['message'] ?? 'Invalid delivery OTP. Please ask the customer for the correct 4-digit OTP.';
+                          });
+                        }
+                      }
+                    : null,
+                child: isSubmittingOtp
+                    ? const SizedBox(
+                        height: 20,
+                        width: 20,
+                        child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
+                      )
+                    : const Text(
+                        'VERIFY OTP & COMPLETE DELIVERY',
+                        style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Colors.white),
+                      ),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
@@ -144,7 +308,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
     if (res['success'] == true) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(res['message'] ?? 'Order marked as Delivered successfully!'),
+          content: Text(res['message'] ?? 'Order status updated to ${newStatus.replaceAll("_", " ")}'),
           backgroundColor: Colors.green,
           duration: const Duration(seconds: 3),
         ),
@@ -554,7 +718,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                           const SizedBox(height: 12),
                         ],
 
-                        // Prominent "Mark as Delivered" Button
+                        // Prominent "Mark as Delivered" Button (requires Customer 4-digit Delivery OTP)
                         ElevatedButton.icon(
                           style: ElevatedButton.styleFrom(
                             backgroundColor: Colors.green[700],
