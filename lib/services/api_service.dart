@@ -447,17 +447,15 @@ class ApiService {
     final url = Uri.parse('$baseUrl/api/v1/notifications/fcm-token');
     try {
       final headers = await _getHeaders();
-      final response = await http
-          .post(
-            url,
-            headers: headers,
-            body: jsonEncode({
-              'recipientType': 'DELIVERY_PARTNER',
-              'recipientId': phone,
-              'fcmToken': fcmToken,
-            }),
-          )
-          .timeout(timeoutDuration);
+      final body = jsonEncode({
+        'userId': phone,
+        'userType': 'DELIVERY_PARTNER',
+        'recipientId': phone,
+        'recipientType': 'DELIVERY_PARTNER',
+        'fcmToken': fcmToken,
+        'deviceType': 'ANDROID',
+      });
+      final response = await http.post(url, headers: headers, body: body).timeout(timeoutDuration);
       return response.statusCode >= 200 && response.statusCode < 300;
     } catch (_) {
       return false;

@@ -1,0 +1,67 @@
+{
+  "project_info": {
+    "project_number": "317984204436",
+    "project_id": "parindey-f0e14",
+    "storage_bucket": "parindey-f0e14.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:317984204436:android:2320c36644563e3e4d3681",
+        "android_client_info": {
+          "package_name": "com.example.swiggy_user_app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBDrgaAgX4XmoP5g5sLekMDr41kvy42Ko4"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:317984204436:android:5b396d037045fbac4d3681",
+        "android_client_info": {
+          "package_name": "com.example.untitled"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBDrgaAgX4XmoP5g5sLekMDr41kvy42Ko4"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:317984204436:android:32e56ddf84beec7c4d3681",
+        "android_client_info": {
+          "package_name": "com.parindey.parindey_patner"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBDrgaAgX4XmoP5g5sLekMDr41kvy42Ko4"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

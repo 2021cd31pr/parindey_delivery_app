@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../services/api_service.dart';
+import '../services/notification_service.dart';
 import 'home_screen.dart';
 import 'signup_screen.dart';
 
@@ -33,13 +34,12 @@ class _LoginScreenState extends State<LoginScreen> {
       _errorMessage = null;
     });
 
-    // Simulate OTP sent (testing master OTP is 123456)
     Future.delayed(const Duration(milliseconds: 600), () {
       if (mounted) {
         setState(() {
           _isLoading = false;
           _otpSent = true;
-          _otpController.text = '123456'; // Auto fill master OTP for ease of testing
+          _otpController.text = '123456';
         });
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
@@ -83,13 +83,14 @@ class _LoginScreenState extends State<LoginScreen> {
         await prefs.setString('partner_name', res['data']['name'].toString());
       }
 
+      await NotificationService.registerTokenForLoggedInUser();
+
       if (!mounted) return;
       Navigator.pushReplacement(
         context,
         MaterialPageRoute(builder: (context) => HomeScreen(phone: phone)),
       );
     } else {
-      // Check if backend indicates user needs registration
       final msg = res['message']?.toString() ?? 'Login failed';
       if (res['statusCode'] == 404 || msg.toLowerCase().contains('not found') || msg.toLowerCase().contains('register')) {
         _showRegisterDialog(phone);
@@ -144,7 +145,6 @@ class _LoginScreenState extends State<LoginScreen> {
                 mainAxisAlignment: MainAxisAlignment.center,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  // App Icon / Logo Header
                   Container(
                     height: 100,
                     width: 100,
@@ -179,7 +179,6 @@ class _LoginScreenState extends State<LoginScreen> {
                   ),
                   const SizedBox(height: 32),
 
-                  // Testing Master OTP Banner
                   Container(
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
@@ -222,7 +221,6 @@ class _LoginScreenState extends State<LoginScreen> {
                     const SizedBox(height: 16),
                   ],
 
-                  // Phone Input
                   TextFormField(
                     controller: _phoneController,
                     keyboardType: TextInputType.phone,
@@ -238,7 +236,6 @@ class _LoginScreenState extends State<LoginScreen> {
                   ),
                   const SizedBox(height: 16),
 
-                  // OTP Input (if sent)
                   if (_otpSent) ...[
                     TextFormField(
                       controller: _otpController,
@@ -254,7 +251,6 @@ class _LoginScreenState extends State<LoginScreen> {
                     const SizedBox(height: 16),
                   ],
 
-                  // Action Buttons
                   if (!_otpSent)
                     ElevatedButton(
                       style: ElevatedButton.styleFrom(
@@ -315,7 +311,6 @@ class _LoginScreenState extends State<LoginScreen> {
                   const Divider(),
                   const SizedBox(height: 12),
 
-                  // Signup Navigation
                   Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [

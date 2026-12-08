@@ -1,9 +1,11 @@
 import 'dart:async';
+import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/models.dart';
 import '../services/api_service.dart';
+import '../services/notification_service.dart';
 import 'login_screen.dart';
 import 'order_detail_screen.dart';
 
@@ -28,6 +30,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
   int _unreadNotificationCount = 0;
   List<Map<String, dynamic>> _notifications = [];
   StreamSubscription? _sseSubscription;
+  StreamSubscription<RemoteMessage>? _fcmSubscription;
 
   // GPS Tracking State
   Position? _currentPosition;
@@ -49,6 +52,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
     _tabController.dispose();
     _locationTimer?.cancel();
     _sseSubscription?.cancel();
+    _fcmSubscription?.cancel();
     super.dispose();
   }
 
@@ -62,6 +66,17 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
   Future<void> _initNotifications() async {
     _fetchUnreadCount();
     _connectSse();
+
+    // Listen to FCM messages for immediate UI refresh
+    _fcmSubscription = NotificationService.onMessageStream?.listen((message) {
+      if (mounted) {
+        _fetchUnreadCount();
+        _fetchOrders();
+      }
+    });
+
+    // Register FCM Token with backend
+    NotificationService.registerTokenForLoggedInUser();
   }
 
   Future<void> _fetchUnreadCount() async {
@@ -249,7 +264,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
     final data = await ApiService.getRiderEarningsByPhone(widget.phone);
 
     if (!mounted) return;
-    Navigator.pop(context); // Close loading dialog
+    Navigator.pop(context);
 
     showModalBottomSheet(
       context: context,
