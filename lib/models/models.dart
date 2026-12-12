@@ -146,6 +146,7 @@ class OrderModel {
   final double? restaurantLongitude;
   final String status;
   final double totalAmount;
+  final double riderPay;
   final String paymentMethod;
   final String paymentStatus;
   final String createdAt;
@@ -170,6 +171,7 @@ class OrderModel {
     this.restaurantLongitude,
     required this.status,
     required this.totalAmount,
+    this.riderPay = 40.0,
     required this.paymentMethod,
     required this.paymentStatus,
     required this.createdAt,
@@ -325,6 +327,17 @@ class OrderModel {
       amount = double.tryParse(json['totalPrice'].toString()) ?? 0.0;
     }
 
+    double parsedRiderPay = 40.0;
+    if (json['riderPay'] != null) {
+      parsedRiderPay = double.tryParse(json['riderPay'].toString()) ?? 40.0;
+    } else if (json['deliveryFee'] != null) {
+      parsedRiderPay = double.tryParse(json['deliveryFee'].toString()) ?? 40.0;
+    } else if (json['riderEarnings'] != null) {
+      parsedRiderPay = double.tryParse(json['riderEarnings'].toString()) ?? 40.0;
+    } else if (amount > 0) {
+      parsedRiderPay = (amount * 0.15 + 25.0).roundToDouble().clamp(35.0, 300.0);
+    }
+
     return OrderModel(
       id: parsedId,
       orderNumber: ordNum,
@@ -342,6 +355,7 @@ class OrderModel {
       restaurantLongitude: restLng,
       status: json['status']?.toString() ?? json['orderStatus']?.toString() ?? 'PENDING',
       totalAmount: amount,
+      riderPay: parsedRiderPay,
       paymentMethod: json['paymentMethod']?.toString() ?? json['paymentMode']?.toString() ?? 'CASH',
       paymentStatus: json['paymentStatus']?.toString() ?? 'PENDING',
       createdAt: json['createdAt']?.toString() ?? json['orderTime']?.toString() ?? '',
@@ -367,6 +381,7 @@ class OrderModel {
       'restaurantLongitude': restaurantLongitude,
       'status': status,
       'totalAmount': totalAmount,
+      'riderPay': riderPay,
       'paymentMethod': paymentMethod,
       'paymentStatus': paymentStatus,
       'createdAt': createdAt,

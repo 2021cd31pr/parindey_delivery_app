@@ -9,6 +9,7 @@ import '../services/api_service.dart';
 import '../services/notification_service.dart';
 import 'login_screen.dart';
 import 'order_detail_screen.dart';
+import 'profile_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   final String phone;
@@ -30,7 +31,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
   int _riderRatingCount = 0;
   DateTime? _lastFetchTime;
 
-  // 60-second Offer Countdown & Siren State
+  // 30-second DB-Synced Offer Countdown & Siren State
   Timer? _offerCountdownTimer;
   final Map<String, DateTime> _offerReceivedTimeMap = {};
   final Set<String> _processingOfferIds = {};
@@ -89,11 +90,19 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
     if (!order.isPendingAcceptance) return 0;
     var receivedAt = _offerReceivedTimeMap[order.id];
     if (receivedAt == null) {
-      receivedAt = DateTime.now();
+      if (order.createdAt.isNotEmpty) {
+        try {
+          receivedAt = DateTime.parse(order.createdAt).toLocal();
+        } catch (_) {
+          receivedAt = DateTime.now();
+        }
+      } else {
+        receivedAt = DateTime.now();
+      }
       _offerReceivedTimeMap[order.id] = receivedAt;
     }
     final elapsed = DateTime.now().difference(receivedAt).inSeconds;
-    final remaining = 60 - elapsed;
+    final remaining = 30 - elapsed;
     return remaining > 0 ? remaining : 0;
   }
 
@@ -180,7 +189,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
         }
 
         final int etaMins = (pickupKm / 0.4).ceil().clamp(2, 25);
-        final double estimatedEarnings = (order.totalAmount * 0.15 + 30).clamp(35.0, 250.0);
+        final double estimatedEarnings = order.riderPay;
 
         return Container(
           margin: const EdgeInsets.all(12),
@@ -221,7 +230,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                       ),
                       const SizedBox(width: 8),
                       Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                         decoration: BoxDecoration(
                           color: Colors.red[100],
                           borderRadius: BorderRadius.circular(10),
@@ -336,7 +345,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                 ),
                 const SizedBox(height: 24),
 
-                // Accept order Button (Green capsule with dark circle & arrow icon)
+                // Accept order Button
                 GestureDetector(
                   onTap: isProcessing
                       ? null
@@ -520,7 +529,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
           foregroundNotificationConfig: const ForegroundNotificationConfig(
             notificationTitle: "Parindey Delivery Online 🛵",
             notificationText: "Live location sync active for delivery assignments",
-            notificationIcon: AndroidResource(name: 'ic_launcher'),
+            notificationIcon: AndroidResource(name: 'ic_launcher', defType: 'mipmap'),
             enableWakeLock: true,
           ),
         );
@@ -583,7 +592,15 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
 
     for (final o in orders) {
       if (o.isPendingAcceptance && !_offerReceivedTimeMap.containsKey(o.id)) {
-        _offerReceivedTimeMap[o.id] = DateTime.now();
+        if (o.createdAt.isNotEmpty) {
+          try {
+            _offerReceivedTimeMap[o.id] = DateTime.parse(o.createdAt).toLocal();
+          } catch (_) {
+            _offerReceivedTimeMap[o.id] = DateTime.now();
+          }
+        } else {
+          _offerReceivedTimeMap[o.id] = DateTime.now();
+        }
       }
     }
 
@@ -639,7 +656,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
     final res = await ApiService.declineOrder(
       order.id,
       widget.phone,
-      reason: isTimeout ? 'TIMEOUT_60S' : 'DECLINED',
+      reason: isTimeout ? 'TIMEOUT_30S' : 'DECLINED',
     );
     if (!mounted) return;
 
@@ -651,7 +668,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
         SnackBar(
           content: Text(
             isTimeout
-                ? 'Order ${order.orderNumber} offer expired (60s timeout) — returned to pool.'
+                ? 'Order ${order.orderNumber} offer expired (30s timeout) — returned to pool.'
                 : 'Order ${order.orderNumber} declined.',
           ),
           backgroundColor: isTimeout ? Colors.orange[800] : Colors.grey[800],
@@ -930,6 +947,16 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
         ),
         actions: [
           IconButton(
+            icon: const Icon(Icons.account_circle),
+            tooltip: 'Rider Profile',
+            onPressed: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(builder: (context) => ProfileScreen(phone: widget.phone)),
+              );
+            },
+          ),
+          IconButton(
             icon: const Icon(Icons.account_balance_wallet_outlined),
             tooltip: 'Rider Earnings',
             onPressed: _showEarningsSheet,
@@ -1093,48 +1120,6 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
               ],
             ),
           ),
-
-          // 60-Second Offer Notification Banner for pending acceptance
-          if (_pendingAcceptanceOrders.isNotEmpty)
-            Container(
-              padding: const EdgeInsets.all(12),
-              color: Colors.red[700],
-              child: Column(
-                children: _pendingAcceptanceOrders.map((order) {
-                  final isProcessing = _processingOfferIds.contains(order.id);
-                  final remSeconds = _getRemainingOfferSeconds(order);
-
-                  return Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 4.0),
-                    child: Row(
-                      children: [
-                        const Icon(Icons.alarm_on_rounded, color: Colors.white, size: 24),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Text(
-                            'NEW ORDER #${order.orderNumber} • ${remSeconds}s LEFT',
-                            style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14),
-                          ),
-                        ),
-                        TextButton(
-                          style: TextButton.styleFrom(backgroundColor: Colors.black26),
-                          onPressed: isProcessing ? null : () => _handleDeclineOffer(order),
-                          child: const Text('DECLINE', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12)),
-                        ),
-                        const SizedBox(width: 6),
-                        ElevatedButton(
-                          style: ElevatedButton.styleFrom(backgroundColor: Colors.white, foregroundColor: Colors.green[800]),
-                          onPressed: isProcessing ? null : () => _handleAcceptOffer(order),
-                          child: isProcessing
-                              ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
-                              : Text('ACCEPT (${remSeconds}s)', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
-                        ),
-                      ],
-                    ),
-                  );
-                }).toList(),
-              ),
-            ),
 
           // Tabs
           TabBar(
