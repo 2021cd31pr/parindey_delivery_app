@@ -137,246 +137,95 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
   }
 
   Future<void> _promptMarkAsDelivered() async {
-    final order = _order!;
-    final collectOnDelivery = const {'COD', 'CASH', 'CASH_ON_DELIVERY'}
-        .contains(order.paymentMethod.toUpperCase());
-    final profile = collectOnDelivery ? await ApiService.getProfile(widget.phone) : null;
-    if (!mounted) return;
-    if (collectOnDelivery && profile == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Could not load payment details. Try again.')),
-      );
-      return;
-    }
-    final upiId = profile?['upiId']?.toString() ?? '';
-    final amount = order.totalAmount.toStringAsFixed(2);
-    final paymentUri = upiId.isEmpty || order.totalAmount <= 0 ? null : Uri(
-      scheme: 'upi',
-      host: 'pay',
-      query: {
-        'pa': upiId,
-        'pn': profile?['name']?.toString() ?? 'Parindey Rider',
-        'am': amount,
-        'cu': 'INR',
-        'tr': order.id.replaceAll('-', ''),
-        'tn': 'Parindey order',
-      }.entries.map((entry) =>
-          '${entry.key}=${Uri.encodeComponent(entry.value)}').join('&'),
-    );
-    final qr = paymentUri == null ? null : QrImage(
-      QrCode.fromData(data: paymentUri.toString(), errorCorrectLevel: QrErrorCorrectLevel.M),
-    );
-    var paymentCollected = false;
-    var enteredOtp = '';
-    String? dialogError;
-    bool isSubmittingOtp = false;
-
-    await showModalBottomSheet(
+    var otp = '';
+    var verifying = false;
+    String? error;
+    final payment = await showDialog<Map<String, dynamic>>(
       context: context,
-      isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (ctx) => StatefulBuilder(
-        builder: (context, setModalState) => Padding(
-          padding: EdgeInsets.only(
-            bottom: MediaQuery.of(context).viewInsets.bottom + 20,
-            top: 20,
-            left: 20,
-            right: 20,
-          ),
-          child: SingleChildScrollView(
-            child: Column(
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, update) => AlertDialog(
+          title: const Text('Verify delivery OTP'),
+          content: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: Colors.green[50],
-                      shape: BoxShape.circle,
-                    ),
-                    child: Icon(Icons.security_rounded, color: Colors.green[700], size: 28),
-                  ),
-                  const SizedBox(width: 12),
-                  const Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Enter Delivery OTP',
-                          style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-                        ),
-                        Text(
-                          'Ask the customer for their 4-digit Delivery OTP',
-                          style: TextStyle(fontSize: 12, color: Colors.grey),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 20),
-
-              if (dialogError != null) ...[
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: Colors.red[50],
-                    border: Border.all(color: Colors.red[300]!),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Row(
-                    children: [
-                      const Icon(Icons.error_outline, color: Colors.red, size: 20),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          dialogError!,
-                          style: const TextStyle(color: Colors.red, fontSize: 13, fontWeight: FontWeight.w500),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 16),
-              ],
-
-              if (qr != null) ...[
-                Center(child: Text('Collect ₹$amount via UPI')),
-                Center(child: SelectableText(upiId)),
-                Center(
-                  child: Semantics(
-                    label: 'UPI payment QR for ₹$amount',
-                    child: CustomPaint(size: const Size.square(200), painter: _UpiQrPainter(qr)),
-                  ),
-                ),
-                CheckboxListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('I received the full order payment'),
-                  value: paymentCollected,
-                  onChanged: isSubmittingOtp ? null : (value) =>
-                      setModalState(() => paymentCollected = value ?? false),
-                ),
-              ],
-              TextFormField(
+              const Text('Ask the customer for their 4-digit delivery OTP.'),
+              TextField(
                 autofocus: true,
+                enabled: !verifying,
                 keyboardType: TextInputType.number,
                 maxLength: 4,
-                textAlign: TextAlign.center,
-                style: const TextStyle(fontSize: 26, letterSpacing: 12, fontWeight: FontWeight.bold),
-                decoration: InputDecoration(
-                  hintText: '••••',
-                  counterText: '',
-                  prefixIcon: const Icon(Icons.pin_outlined),
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                  focusedBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    borderSide: BorderSide(color: Colors.green[700]!, width: 2),
-                  ),
-                ),
-                onChanged: (val) {
-                  enteredOtp = val.trim();
-                  if (dialogError != null) {
-                    setModalState(() => dialogError = null);
-                  } else {
-                    setModalState(() {});
-                  }
-                },
+                decoration: const InputDecoration(labelText: 'Delivery OTP'),
+                onChanged: (value) => update(() {
+                  otp = value.trim();
+                  error = null;
+                }),
               ),
-              const SizedBox(height: 20),
-
-              ElevatedButton(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.green[700],
-                  padding: const EdgeInsets.symmetric(vertical: 16),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                ),
-                onPressed: (enteredOtp.length == 4 && !isSubmittingOtp && (qr == null || paymentCollected))
-                    ? () async {
-                        setModalState(() {
-                          isSubmittingOtp = true;
-                          dialogError = null;
-                        });
-
-                        final otp = enteredOtp;
-                        final res = await ApiService.updateOrderStatus(
-                          widget.orderId,
-                          'DELIVERED',
-                          otp: otp,
-                          paymentCollected: paymentCollected,
-                        );
-
-                        if (!mounted || !ctx.mounted) return;
-
-                        if (res['success'] == true) {
-                          Navigator.pop(ctx); // Close OTP modal
-
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text(res['message'] ?? 'Order marked as Delivered successfully!'),
-                              backgroundColor: Colors.green,
-                              duration: const Duration(seconds: 3),
-                            ),
-                          );
-
-                          setState(() {
-                            if (_order != null) {
-                              _order = OrderModel(
-                                id: _order!.id,
-                                orderNumber: _order!.orderNumber,
-                                customerName: _order!.customerName,
-                                customerPhone: _order!.customerPhone,
-                                customerAddress: _order!.customerAddress,
-                                customerLatitude: _order!.customerLatitude,
-                                customerLongitude: _order!.customerLongitude,
-                                restaurantName: _order!.restaurantName,
-                                restaurantPhone: _order!.restaurantPhone,
-                                restaurantAddress: _order!.restaurantAddress,
-                                restaurantImage: _order!.restaurantImage,
-                                restaurantLatitude: _order!.restaurantLatitude,
-                                restaurantLongitude: _order!.restaurantLongitude,
-                                status: 'DELIVERED',
-                                totalAmount: _order!.totalAmount,
-                                paymentMethod: _order!.paymentMethod,
-                                paymentStatus: paymentCollected ? 'PAID' : _order!.paymentStatus,
-                                createdAt: _order!.createdAt,
-                                assignedDeliveryAt: _order!.assignedDeliveryAt,
-                                riderOfferExpiresAt: _order!.riderOfferExpiresAt,
-                                items: _order!.items,
-                              );
-                            }
-                          });
-
-                          _fetchDetail();
-                        } else {
-                          setModalState(() {
-                            isSubmittingOtp = false;
-                            dialogError = res['message'] ?? 'Invalid delivery OTP. Please ask the customer for the correct 4-digit OTP.';
-                          });
-                        }
-                      }
-                    : null,
-                child: isSubmittingOtp
-                    ? const SizedBox(
-                        height: 20,
-                        width: 20,
-                        child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
-                      )
-                    : const Text(
-                        'VERIFY OTP & COMPLETE DELIVERY',
-                        style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Colors.white),
-                      ),
-              ),
+              if (error != null)
+                Text(error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
             ],
           ),
-          ),
+          actions: [
+            TextButton(
+              onPressed: verifying ? null : () => Navigator.pop(dialogContext),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: !RegExp(r'^\d{4}$').hasMatch(otp) || verifying ? null : () async {
+                update(() => verifying = true);
+                final result = await ApiService.verifyDeliveryOtp(widget.orderId, otp);
+                if (!dialogContext.mounted) return;
+                if (result['success'] == true) {
+                  Navigator.pop(dialogContext, result);
+                } else {
+                  update(() {
+                    verifying = false;
+                    error = result['message']?.toString() ?? 'Could not verify OTP.';
+                  });
+                }
+              },
+              child: Text(verifying ? 'Verifying…' : 'Verify OTP'),
+            ),
+          ],
         ),
       ),
     );
+    if (!mounted || payment == null) return;
+
+    final amountPaise = (payment['amountPaise'] as num).toInt();
+    if (amountPaise > 0) {
+      final completed = await Navigator.push<bool>(
+        context,
+        MaterialPageRoute(
+          builder: (_) => _DeliveryPaymentScreen(
+            orderId: widget.orderId,
+            otp: otp,
+            amountPaise: amountPaise,
+            upiId: payment['upiId']?.toString(),
+            riderName: payment['riderName']?.toString() ?? 'Parindey Rider',
+          ),
+        ),
+      );
+      if (!mounted || completed != true) return;
+    } else {
+      setState(() => _isUpdatingStatus = true);
+      final result = await ApiService.updateOrderStatus(widget.orderId, 'DELIVERED', otp: otp);
+      if (!mounted) return;
+      setState(() => _isUpdatingStatus = false);
+      if (result['success'] != true) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(result['message']?.toString() ?? 'Could not complete delivery.')),
+        );
+        return;
+      }
+    }
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Order marked as delivered.')),
+    );
+    await _fetchDetail();
   }
+
 
   Future<void> _handleAcceptOffer() async {
     if (_order == null || _isUpdatingStatus) return;
@@ -995,6 +844,135 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                     ],
                   ),
                 ),
+    );
+  }
+}
+
+
+class _DeliveryPaymentScreen extends StatefulWidget {
+  final String orderId;
+  final String otp;
+  final int amountPaise;
+  final String? upiId;
+  final String riderName;
+
+  const _DeliveryPaymentScreen({
+    required this.orderId,
+    required this.otp,
+    required this.amountPaise,
+    required this.upiId,
+    required this.riderName,
+  });
+
+  @override
+  State<_DeliveryPaymentScreen> createState() => _DeliveryPaymentScreenState();
+}
+
+class _DeliveryPaymentScreenState extends State<_DeliveryPaymentScreen> {
+  QrImage? _qr;
+  bool _saving = false;
+  String? _error;
+
+  String get _amount => (widget.amountPaise / 100).toStringAsFixed(2);
+
+  void _generateQr() {
+    final fields = {
+      'pa': widget.upiId!,
+      'pn': widget.riderName,
+      'am': _amount,
+      'cu': 'INR',
+      'tr': widget.orderId.replaceAll('-', ''),
+      'tn': 'Parindey order',
+    };
+    final parts = fields.entries.map((entry) =>
+        '${entry.key}=${Uri.encodeComponent(entry.value)}');
+    final qr = QrImage(QrCode.fromData(
+      data: 'upi://pay?${parts.join('&')}',
+      errorCorrectLevel: QrErrorCorrectLevel.M,
+    ));
+    setState(() => _qr = qr);
+  }
+
+  Future<void> _completeDelivery({required bool upi}) async {
+    if (_saving) return;
+    final method = upi ? 'UPI' : 'cash';
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Confirm payment received'),
+        content: Text('Did you receive ₹$_amount in $method?'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Confirm')),
+        ],
+      ),
+    );
+    if (!mounted || confirmed != true || _saving) return;
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    final result = await ApiService.updateOrderStatus(
+      widget.orderId, 'DELIVERED', otp: widget.otp, paymentCollected: true,
+    );
+    if (!mounted) return;
+    if (result['success'] == true) {
+      Navigator.pop(context, true);
+    } else {
+      setState(() {
+        _saving = false;
+        _error = result['message']?.toString() ?? 'Could not complete delivery.';
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final qr = _qr;
+    return PopScope(
+      canPop: !_saving,
+      child: Scaffold(
+        appBar: AppBar(title: const Text('Collect order payment')),
+        body: ListView(
+          padding: const EdgeInsets.all(20),
+          children: [
+            Text('₹$_amount', style: Theme.of(context).textTheme.headlineMedium),
+            const Text('Amount to collect'),
+            const SizedBox(height: 24),
+            if (widget.upiId?.isNotEmpty == true)
+              FilledButton.icon(
+                onPressed: _saving || qr != null ? null : _generateQr,
+                icon: const Icon(Icons.qr_code),
+                label: const Text('Generate UPI QR'),
+              )
+            else
+              const Text('UPI ID is missing. Collect cash for this order.'),
+            if (qr != null) ...[
+              const SizedBox(height: 12),
+              Center(
+                child: Semantics(
+                  label: 'UPI payment QR for ₹$_amount',
+                  child: CustomPaint(size: const Size.square(240), painter: _UpiQrPainter(qr)),
+                ),
+              ),
+              Center(child: SelectableText(widget.upiId!)),
+              FilledButton(
+                onPressed: _saving ? null : () => _completeDelivery(upi: true),
+                child: const Text('Mark as Delivered'),
+              ),
+              const SizedBox(height: 12),
+            ],
+            OutlinedButton.icon(
+              onPressed: _saving ? null : () => _completeDelivery(upi: false),
+              icon: const Icon(Icons.payments_outlined),
+              label: const Text('Cash collected · Mark as Delivered'),
+            ),
+            if (_saving) const LinearProgressIndicator(),
+            if (_error case final error?)
+              Text(error, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+          ],
+        ),
+      ),
     );
   }
 }

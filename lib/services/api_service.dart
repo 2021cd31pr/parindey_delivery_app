@@ -404,6 +404,26 @@ class ApiService {
       return {'success': false, 'message': 'Network error declining order: $e'};
     }
   }
+  static Future<Map<String, dynamic>> verifyDeliveryOtp(String orderId, String otp) async {
+    try {
+      final response = await http.post(
+        Uri.parse('$baseUrl/api/v1/delivery/orders/$orderId/verify-delivery-otp'),
+        headers: await _getHeaders(),
+        body: jsonEncode({'otp': otp}),
+      ).timeout(timeoutDuration);
+      final data = jsonDecode(response.body) as Map<String, dynamic>;
+      return {
+        ...data,
+        'success': response.statusCode == 200,
+        if (response.statusCode != 200)
+          'message': data['message'] ?? 'Could not verify the delivery OTP.',
+      };
+    } catch (_) {
+      return {'success': false, 'message': 'Could not verify the OTP. Check your connection and try again.'};
+    }
+  }
+
+
   // PATCH /api/v1/delivery/orders/{orderId}/status
   static Future<Map<String, dynamic>> updateOrderStatus(
     String orderId,
