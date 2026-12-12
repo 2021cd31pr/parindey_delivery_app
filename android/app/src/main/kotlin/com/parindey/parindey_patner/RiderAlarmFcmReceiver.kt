@@ -48,7 +48,7 @@ class RiderAlarmFcmReceiver : BroadcastReceiver() {
             }
 
             val title = extras.getString("title") ?: "New Delivery Task Assigned!"
-            val body = extras.getString("body") ?: extras.getString("message") ?: "Accept within 30 seconds!"
+            val body = extras.getString("body") ?: extras.getString("message") ?: "Accept within 60 seconds!"
 
             RiderAlarmService.startAlarm(
                 context = context,

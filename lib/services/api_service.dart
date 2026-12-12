@@ -195,7 +195,7 @@ class ApiService {
 
   // GET /api/v1/delivery/profile?phone=...
   static Future<Map<String, dynamic>?> getProfile(String phone) async {
-    final url = Uri.parse('$baseUrl/api/v1/delivery/profile?phone=$phone');
+    final url = Uri.parse('$baseUrl/api/v1/delivery/profile?phone=${Uri.encodeQueryComponent(phone)}');
     try {
       final headers = await _getHeaders();
       final response = await http.get(url, headers: headers).timeout(receiveTimeout);
@@ -211,7 +211,7 @@ class ApiService {
 
   // PATCH /api/v1/delivery/availability?phone=...&available=true|false
   static Future<bool> updateAvailability(String phone, bool isAvailable) async {
-    final url = Uri.parse('$baseUrl/api/v1/delivery/availability?phone=$phone&available=$isAvailable');
+    final url = Uri.parse('$baseUrl/api/v1/delivery/availability?phone=${Uri.encodeQueryComponent(phone)}&available=$isAvailable');
     try {
       final headers = await _getHeaders();
       final response = await http
@@ -256,32 +256,31 @@ class ApiService {
   // 4. Assigned Orders & Status Progression
 
   // GET /api/v1/delivery/orders?phone=...&status=...&page=...&size=...
-  static Future<List<OrderModel>> getAssignedOrders(
-    String phone, {
-    String? status,
-    int page = 0,
-    int size = 20,
-  }) async {
-    final queryParams = 'phone=$phone${status != null ? "&status=$status" : ""}&page=$page&size=$size';
-    final url = Uri.parse('$baseUrl/api/v1/delivery/orders?$queryParams');
+  static Future<List<OrderModel>?> getAssignedOrders(String phone) async {
+    final orders = <String, OrderModel>{};
     try {
       final headers = await _getHeaders();
-      final response = await http.get(url, headers: headers).timeout(receiveTimeout);
-      if (response.statusCode >= 200 && response.statusCode < 300) {
-        final decoded = jsonDecode(response.body);
-        List dynamicList = [];
-        if (decoded is List) {
-          dynamicList = decoded;
-        } else if (decoded is Map) {
-          dynamicList = decoded['data'] ?? decoded['orders'] ?? decoded['content'] ?? [];
+      var totalPages = 1;
+      for (var page = 0; page < totalPages; page++) {
+        final uri = Uri.parse('$baseUrl/api/v1/delivery/orders').replace(
+          queryParameters: {'phone': phone, 'page': '$page', 'size': '100'},
+        );
+        final response = await http.get(uri, headers: headers).timeout(receiveTimeout);
+        if (response.statusCode != 200) return null;
+        final data = jsonDecode(response.body);
+        if (data is! List) return null;
+        for (final row in data.whereType<Map<String, dynamic>>()) {
+          final order = OrderModel.fromJson(row);
+          orders[order.id] = order;
         }
-        return dynamicList.whereType<Map<String, dynamic>>().map((item) => OrderModel.fromJson(item)).toList();
+        totalPages = int.tryParse(response.headers['x-total-pages'] ?? '') ?? 1;
       }
-      return [];
+      return orders.values.toList();
     } catch (_) {
-      return [];
+      return null;
     }
   }
+
 
   // GET /api/v1/delivery/orders/{orderId}
   static Future<OrderModel?> getOrderDetails(String orderId) async {
@@ -383,8 +382,8 @@ class ApiService {
       if (response.statusCode >= 200 && response.statusCode < 300) {
         return {
           'success': true,
-          'message': reason == 'TIMEOUT_30S'
-              ? 'Offer expired after 30s and returned to Admin.'
+          'message': reason == 'TIMEOUT_60S'
+              ? 'Offer expired after 60s and returned to Admin.'
               : 'Delivery offer declined.',
         };
       }
@@ -491,7 +490,7 @@ class ApiService {
 
   // GET /api/v1/notifications?recipientType=DELIVERY_PARTNER&recipientId=<phone>
   static Future<List<Map<String, dynamic>>> getNotifications(String phone) async {
-    final url = Uri.parse('$baseUrl/api/v1/notifications?recipientType=DELIVERY_PARTNER&recipientId=$phone');
+    final url = Uri.parse('$baseUrl/api/v1/notifications?recipientType=DELIVERY_PARTNER&recipientId=${Uri.encodeQueryComponent(phone)}');
     try {
       final headers = await _getHeaders();
       final response = await http.get(url, headers: headers).timeout(receiveTimeout);
@@ -508,7 +507,7 @@ class ApiService {
 
   // GET /api/v1/notifications/unread-count?recipientType=DELIVERY_PARTNER&recipientId=<phone>
   static Future<int> getUnreadNotificationCount(String phone) async {
-    final url = Uri.parse('$baseUrl/api/v1/notifications/unread-count?recipientType=DELIVERY_PARTNER&recipientId=$phone');
+    final url = Uri.parse('$baseUrl/api/v1/notifications/unread-count?recipientType=DELIVERY_PARTNER&recipientId=${Uri.encodeQueryComponent(phone)}');
     try {
       final headers = await _getHeaders();
       final response = await http.get(url, headers: headers).timeout(timeoutDuration);
@@ -542,7 +541,7 @@ class ApiService {
 
   // PATCH /api/v1/notifications/mark-all-read?recipientType=DELIVERY_PARTNER&recipientId=<phone>
   static Future<bool> markAllNotificationsRead(String phone) async {
-    final url = Uri.parse('$baseUrl/api/v1/notifications/mark-all-read?recipientType=DELIVERY_PARTNER&recipientId=$phone');
+    final url = Uri.parse('$baseUrl/api/v1/notifications/mark-all-read?recipientType=DELIVERY_PARTNER&recipientId=${Uri.encodeQueryComponent(phone)}');
     try {
       final headers = await _getHeaders();
       final response = await http.patch(url, headers: headers).timeout(timeoutDuration);
@@ -586,7 +585,7 @@ class ApiService {
 
   // GET /api/v1/notifications/stream?recipientType=DELIVERY_PARTNER&recipientId=<phone> (SSE Stream)
   static Stream<Map<String, dynamic>> connectNotificationSse(String phone) async* {
-    final url = Uri.parse('$baseUrl/api/v1/notifications/stream?recipientType=DELIVERY_PARTNER&recipientId=$phone');
+    final url = Uri.parse('$baseUrl/api/v1/notifications/stream?recipientType=DELIVERY_PARTNER&recipientId=${Uri.encodeQueryComponent(phone)}');
     final client = http.Client();
 
     try {
@@ -631,13 +630,22 @@ class ApiService {
 
   // GET /api/v1/admin/accounting/riders/by-phone?phone=<riderPhone>
   static Future<Map<String, dynamic>?> getRiderEarningsByPhone(String phone) async {
-    final url = Uri.parse('$baseUrl/api/v1/admin/accounting/riders/by-phone?phone=$phone');
+    final url = Uri.parse('$baseUrl/api/v1/admin/accounting/riders/by-phone?phone=${Uri.encodeQueryComponent(phone)}');
     try {
       final headers = await _getHeaders();
       final response = await http.get(url, headers: headers).timeout(receiveTimeout);
       if (response.statusCode >= 200 && response.statusCode < 300) {
         final decoded = jsonDecode(response.body);
-        return decoded is Map<String, dynamic> ? decoded : null;
+        if (decoded is! Map<String, dynamic>) return null;
+        final summary = decoded['summary'];
+        if (summary is! Map<String, dynamic>) return null;
+        return {
+          'totalDeliveries': summary['deliveredOrders'],
+          'totalEarnings': summary['lifetimeEarnedPayout'],
+          'inProgressEarnings': summary['activeInProgressPayout'],
+          'paidEarnings': summary['lifetimePaidToRider'],
+          'pendingEarnings': summary['lifetimePendingAmountToGive'],
+        };
       }
       return null;
     } catch (_) {

@@ -57,7 +57,7 @@ class RiderAlarmService : Service() {
         const val EXTRA_EXPIRES_AT_MS = "offerExpiresAtEpochMs"
         const val EXTRA_PENDING_ORDER_IDS = "pendingOrderIds"
 
-        const val DEFAULT_OFFER_TIMEOUT_MS = 30_000L
+        const val DEFAULT_OFFER_TIMEOUT_MS = 60_000L
 
         @Volatile
         var isRunning: Boolean = false
@@ -73,7 +73,7 @@ class RiderAlarmService : Service() {
             val intent = Intent(context, RiderAlarmService::class.java).apply {
                 action = ACTION_START_ALARM
                 putExtra(EXTRA_ORDER_ID, orderId)
-                putExtra(EXTRA_TITLE, title ?: "New Delivery Request! Accept within 30s")
+                putExtra(EXTRA_TITLE, title ?: "New Delivery Request! Accept within 60s")
                 putExtra(EXTRA_BODY, body ?: "Tap to view order details and accept or decline.")
                 putExtra(EXTRA_EXPIRES_AT_MS, offerExpiresAtEpochMs)
             }
@@ -133,9 +133,9 @@ class RiderAlarmService : Service() {
                 val rawOrderId = intent.getStringExtra(EXTRA_ORDER_ID)?.trim().orEmpty()
                 val orderKey = if (rawOrderId.isNotEmpty()) rawOrderId else "active_offer"
                 val title = intent.getStringExtra(EXTRA_TITLE)?.takeIf { it.isNotBlank() }
-                    ?: "New Delivery Request! (30s)"
+                    ?: "New Delivery Request! (60s)"
                 val body = intent.getStringExtra(EXTRA_BODY)?.takeIf { it.isNotBlank() }
-                    ?: "Accept within 30 seconds or it will be declined automatically."
+                    ?: "Accept within 60 seconds or it will be declined automatically."
 
                 val now = System.currentTimeMillis()
                 val rawExpiry = intent.getLongExtra(EXTRA_EXPIRES_AT_MS, 0L)
@@ -270,7 +270,7 @@ class RiderAlarmService : Service() {
             "Urgent Delivery Siren",
             NotificationManager.IMPORTANCE_HIGH
         ).apply {
-            description = "Loud continuous siren for new 30-second delivery requests"
+            description = "Loud continuous siren for new 60-second delivery requests"
             setSound(sirenUri, audioAttrs)
             enableVibration(true)
             vibrationPattern = longArrayOf(0, 700, 350, 700)
@@ -347,8 +347,8 @@ class RiderAlarmService : Service() {
 
         val notif = NotificationCompat.Builder(this, CHANNEL_ALERTS_ID)
             .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle("Missed Delivery (30s Timeout - Declined)")
-            .setContentText("Order $shortLabel was not accepted within 30 seconds and was marked declined.")
+            .setContentTitle("Missed Delivery (60s Timeout - Declined)")
+            .setContentText("Order $shortLabel was not accepted within 60 seconds and was marked declined.")
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
             .setContentIntent(pi)

@@ -146,12 +146,16 @@ class OrderModel {
   final double? restaurantLongitude;
   final String status;
   final double totalAmount;
-  final double riderPay;
+  final double? riderPay;
+  final DateTime? riderOfferExpiresAt;
+  final int _clockOffset;
+  final double? pickupDistanceKm;
+  final double? dropDistanceKm;
+  final int? pickupEtaMinutes;
   final String paymentMethod;
   final String paymentStatus;
   final String createdAt;
   final List<OrderItemModel> items;
-  final int _remainingOfferSecondsOverride;
   final bool _isPendingAcceptanceOverride;
 
   OrderModel({
@@ -171,14 +175,19 @@ class OrderModel {
     this.restaurantLongitude,
     required this.status,
     required this.totalAmount,
-    this.riderPay = 40.0,
+    this.riderPay,
+    this.riderOfferExpiresAt,
+    int clockOffset = 0,
+    this.pickupDistanceKm,
+    this.dropDistanceKm,
+    this.pickupEtaMinutes,
     required this.paymentMethod,
     required this.paymentStatus,
     required this.createdAt,
     required this.items,
     int remainingOfferSeconds = -1,
     bool isPendingAcceptance = false,
-  })  : _remainingOfferSecondsOverride = remainingOfferSeconds,
+  })  : _clockOffset = clockOffset,
         _isPendingAcceptanceOverride = isPendingAcceptance;
 
   bool get isPendingAcceptance {
@@ -187,22 +196,15 @@ class OrderModel {
     return s == 'ASSIGNED' || s == 'RIDER_ASSIGNED' || s == 'OFFERED';
   }
 
-  bool get hasTimedOffer => isPendingAcceptance;
+  bool get hasTimedOffer => isPendingAcceptance && riderOfferExpiresAt != null;
 
   int get remainingOfferSeconds {
-    if (_remainingOfferSecondsOverride >= 0) return _remainingOfferSecondsOverride;
-    if (!isPendingAcceptance) return 0;
-    return 30;
+    if (!hasTimedOffer) return 0;
+    final now = DateTime.now().millisecondsSinceEpoch + _clockOffset;
+    final remaining = riderOfferExpiresAt!.millisecondsSinceEpoch - now;
+    return remaining > 0 ? (remaining / 1000).ceil() : 0;
   }
 
-  int calculateRemainingSeconds(DateTime? receivedAt) {
-    if (!isPendingAcceptance) return 0;
-    if (_remainingOfferSecondsOverride >= 0) return _remainingOfferSecondsOverride;
-    if (receivedAt == null) return 30;
-    final elapsed = DateTime.now().difference(receivedAt).inSeconds;
-    final rem = 30 - elapsed;
-    return rem > 0 ? rem : 0;
-  }
 
   static double? _parseCoord(dynamic value) {
     if (value == null) return null;
@@ -327,16 +329,7 @@ class OrderModel {
       amount = double.tryParse(json['totalPrice'].toString()) ?? 0.0;
     }
 
-    double parsedRiderPay = 40.0;
-    if (json['riderPay'] != null) {
-      parsedRiderPay = double.tryParse(json['riderPay'].toString()) ?? 40.0;
-    } else if (json['deliveryFee'] != null) {
-      parsedRiderPay = double.tryParse(json['deliveryFee'].toString()) ?? 40.0;
-    } else if (json['riderEarnings'] != null) {
-      parsedRiderPay = double.tryParse(json['riderEarnings'].toString()) ?? 40.0;
-    } else if (amount > 0) {
-      parsedRiderPay = (amount * 0.15 + 25.0).roundToDouble().clamp(35.0, 300.0);
-    }
+    final serverTime = (json['serverTimeEpochMs'] as num?)?.toInt();
 
     return OrderModel(
       id: parsedId,
@@ -355,7 +348,12 @@ class OrderModel {
       restaurantLongitude: restLng,
       status: json['status']?.toString() ?? json['orderStatus']?.toString() ?? 'PENDING',
       totalAmount: amount,
-      riderPay: parsedRiderPay,
+      riderPay: (json['riderPayout'] as num?)?.toDouble(),
+      riderOfferExpiresAt: DateTime.tryParse(json['riderOfferExpiresAt']?.toString() ?? ''),
+      clockOffset: serverTime == null ? 0 : serverTime - DateTime.now().millisecondsSinceEpoch,
+      pickupDistanceKm: (json['pickupDistanceKm'] as num?)?.toDouble(),
+      dropDistanceKm: (json['dropDistanceKm'] as num?)?.toDouble(),
+      pickupEtaMinutes: (json['pickupEtaMinutes'] as num?)?.toInt(),
       paymentMethod: json['paymentMethod']?.toString() ?? json['paymentMode']?.toString() ?? 'CASH',
       paymentStatus: json['paymentStatus']?.toString() ?? 'PENDING',
       createdAt: json['createdAt']?.toString() ?? json['orderTime']?.toString() ?? '',

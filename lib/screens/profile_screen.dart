@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/models.dart';
@@ -17,6 +18,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
   DeliveryPartnerModel? _partner;
   Map<String, dynamic>? _earningsData;
   bool _isLoading = true;
+  int _loadGeneration = 0;
+  double? _rating;
+  Timer? _refresh;
+  StreamSubscription<Map<String, dynamic>>? _updates;
   int? _unsettledPaise;
   bool _settlementRequired = false;
 
@@ -24,22 +29,37 @@ class _ProfileScreenState extends State<ProfileScreen> {
   void initState() {
     super.initState();
     _loadProfileData();
+    _updates = ApiService.connectNotificationSse(widget.phone).listen((event) {
+      if (!const {'INIT', 'PING', 'HEARTBEAT', 'KEEP_ALIVE'}.contains(event['eventType'])) {
+        _loadProfileData();
+      }
+    });
+    _refresh = Timer.periodic(const Duration(seconds: 25), (_) => _loadProfileData());
+  }
+
+  @override
+  void dispose() {
+    _updates?.cancel();
+    _refresh?.cancel();
+    super.dispose();
   }
 
   Future<void> _loadProfileData() async {
-    setState(() => _isLoading = true);
+    final generation = ++_loadGeneration;
 
-    final profileJson = await ApiService.getProfile(widget.phone);
+    final profileRequest = ApiService.getProfile(widget.phone);
     final earnings = await ApiService.getRiderEarningsByPhone(widget.phone);
 
-    if (mounted) {
+    final profileJson = await profileRequest;
+    if (mounted && generation == _loadGeneration) {
       setState(() {
         if (profileJson != null) {
           _partner = DeliveryPartnerModel.fromJson(profileJson);
+          _rating = (profileJson['rating'] as num?)?.toDouble();
           _unsettledPaise = (profileJson['unsettledCollectionPaise'] as num?)?.toInt();
           _settlementRequired = profileJson['settlementRequired'] == true;
         }
-        _earningsData = earnings;
+        if (earnings != null) _earningsData = earnings;
         _isLoading = false;
       });
     }
@@ -142,12 +162,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                   borderRadius: BorderRadius.circular(20),
                                   border: Border.all(color: Colors.amber[700]!),
                                 ),
-                                child: const Row(
+                                child: Row(
                                   children: [
-                                    Icon(Icons.star_rounded, color: Colors.amber, size: 16),
-                                    SizedBox(width: 4),
+                                    const Icon(Icons.star_rounded, color: Colors.amber, size: 16),
+                                    const SizedBox(width: 4),
                                     Text(
-                                      '5.0 Rider Rating',
+                                      _rating == null ? 'Rating unavailable' : '${_rating!.toStringAsFixed(1)} Rider Rating',
                                       style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.black87),
                                     ),
                                   ],
@@ -196,7 +216,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                       const Text('Total Earnings', style: TextStyle(fontSize: 12, color: Colors.grey)),
                                       const SizedBox(height: 4),
                                       Text(
-                                        '₹${_earningsData?['totalEarnings'] ?? _earningsData?['amount'] ?? '0.00'}',
+                                        _earningsData == null ? '—' : '₹${(_earningsData!['totalEarnings'] as num).toStringAsFixed(2)}',
                                         style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Colors.green),
                                       ),
                                     ],
@@ -217,7 +237,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                       const Text('Deliveries Done', style: TextStyle(fontSize: 12, color: Colors.grey)),
                                       const SizedBox(height: 4),
                                       Text(
-                                        '${_earningsData?['totalDeliveries'] ?? _earningsData?['completedOrders'] ?? '0'}',
+                                        '${_earningsData?['totalDeliveries'] ?? '—'}',
                                         style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Colors.blue),
                                       ),
                                     ],
