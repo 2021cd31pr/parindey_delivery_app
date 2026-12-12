@@ -3,6 +3,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../models/models.dart';
 import 'api_service.dart';
 
 @pragma('vm:entry-point')
@@ -97,6 +98,17 @@ class NotificationService {
         }
       }
     } catch (_) {}
+  }
+
+  static Future<void> syncPendingOffers(List<OrderModel> orders) async {}
+  static Future<void> resolveOffer(String orderId) async {}
+  static Future<void> stopSiren() async {}
+
+  static Future<void> triggerAlarmSound() async {
+    await showLocalNotification(
+      title: 'Order Offer Expired ⚠️',
+      body: 'The 30-second order acceptance offer has expired. The order has been returned to pool.',
+    );
   }
 
   static Future<void> showLocalNotification({

@@ -1,7 +1,10 @@
-﻿import 'package:flutter/material.dart';
+import 'dart:async';
+import 'package:flutter/material.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../models/models.dart';
 import '../services/api_service.dart';
+import '../services/notification_service.dart';
 
 class OrderDetailScreen extends StatefulWidget {
   final String orderId;
@@ -23,6 +26,8 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
   OrderModel? _order;
   bool _isLoading = true;
   bool _isUpdatingStatus = false;
+  Timer? _offerCountdownTimer;
+  bool _autoTimeoutTriggered = false;
 
   @override
   void initState() {
@@ -30,8 +35,49 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
     if (widget.initialOrder != null) {
       _order = widget.initialOrder;
       _isLoading = false;
+      if (_order!.isPendingAcceptance) {
+        _startOfferTimer();
+      }
     }
     _fetchDetail();
+  }
+
+  @override
+  void dispose() {
+    _offerCountdownTimer?.cancel();
+    super.dispose();
+  }
+
+  void _startOfferTimer() {
+    _offerCountdownTimer?.cancel();
+    _offerCountdownTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted || _order == null) return;
+
+      if (_order!.remainingOfferSeconds <= 1) {
+        timer.cancel();
+        if (!_autoTimeoutTriggered && _order!.isPendingAcceptance) {
+          _autoTimeoutTriggered = true;
+          _handleAutoRejectOffer();
+        }
+      } else {
+        setState(() {});
+      }
+    });
+  }
+
+  Future<void> _handleAutoRejectOffer() async {
+    if (!mounted || _order == null) return;
+    await NotificationService.triggerAlarmSound();
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Order acceptance offer expired (30s timeout). Order returned to pool.'),
+        backgroundColor: Colors.red,
+        duration: Duration(seconds: 4),
+      ),
+    );
+
+    _performStatusUpdate('REJECTED');
   }
 
   Future<void> _fetchDetail() async {
@@ -44,6 +90,9 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
       setState(() {
         if (freshOrder != null) {
           _order = freshOrder;
+          if (_order!.isPendingAcceptance && (_offerCountdownTimer == null || !_offerCountdownTimer!.isActive)) {
+            _startOfferTimer();
+          }
         }
         _isLoading = false;
       });
@@ -105,6 +154,114 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
         );
       }
     }
+  }
+
+  void _showPaymentQrDialog() {
+    if (_order == null) return;
+
+    final String upiUri =
+        'upi://pay?pa=parindey@upi&pn=Parindey%20Delivery&am=${_order!.totalAmount.toStringAsFixed(2)}&tn=Order%20${_order!.orderNumber}&cu=INR';
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => Padding(
+        padding: const EdgeInsets.all(24.0),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 40,
+              height: 4,
+              decoration: BoxDecoration(
+                color: Colors.grey[300],
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+            const SizedBox(height: 16),
+            const Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(Icons.qr_code_2_rounded, color: Colors.deepOrange, size: 28),
+                SizedBox(width: 8),
+                Text(
+                  'Dynamic Payment QR Code',
+                  style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'Ask customer to scan with Google Pay, PhonePe, Paytm, or BHIM',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: Colors.grey[600], fontSize: 13),
+            ),
+            const SizedBox(height: 20),
+
+            // Dynamic QR Code View
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: Colors.grey[300]!),
+                boxShadow: const [
+                  BoxShadow(
+                    color: Colors.black12,
+                    blurRadius: 10,
+                    spreadRadius: 2,
+                  ),
+                ],
+              ),
+              child: QrImageView(
+                data: upiUri,
+                version: QrVersions.auto,
+                size: 220.0,
+                backgroundColor: Colors.white,
+                errorStateBuilder: (c, e) => const Text('Could not generate QR Code'),
+              ),
+            ),
+            const SizedBox(height: 16),
+
+            // Amount Badge
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              decoration: BoxDecoration(
+                color: Colors.deepOrange[50],
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Text('Amount to Collect:', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 15)),
+                  Text(
+                    '₹${_order!.totalAmount.toStringAsFixed(2)}',
+                    style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: Colors.deepOrange),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 20),
+
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.deepOrange,
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                ),
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Close QR Code', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 15)),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   void _promptMarkAsDelivered() {
@@ -229,12 +386,13 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                           widget.orderId,
                           'DELIVERED',
                           otp: otp,
+                          paymentCollected: true,
                         );
 
                         if (!mounted) return;
 
                         if (res['success'] == true) {
-                          Navigator.pop(ctx); // Close OTP modal
+                          Navigator.pop(ctx);
 
                           ScaffoldMessenger.of(context).showSnackBar(
                             SnackBar(
@@ -262,9 +420,11 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                                 status: 'DELIVERED',
                                 totalAmount: _order!.totalAmount,
                                 paymentMethod: _order!.paymentMethod,
-                                paymentStatus: _order!.paymentStatus,
+                                paymentStatus: 'COMPLETED',
                                 createdAt: _order!.createdAt,
                                 items: _order!.items,
+                                remainingOfferSeconds: 0,
+                                isPendingAcceptance: false,
                               );
                             }
                           });
@@ -306,6 +466,8 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
     setState(() => _isUpdatingStatus = false);
 
     if (res['success'] == true) {
+      _offerCountdownTimer?.cancel();
+
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(res['message'] ?? 'Order status updated to ${newStatus.replaceAll("_", " ")}'),
@@ -335,6 +497,8 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
             paymentStatus: _order!.paymentStatus,
             createdAt: _order!.createdAt,
             items: _order!.items,
+            remainingOfferSeconds: 0,
+            isPendingAcceptance: false,
           );
         }
       });
@@ -363,6 +527,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
       case 'ACCEPTED':
         return Colors.blue[700]!;
       case 'CANCELLED':
+      case 'REJECTED':
         return Colors.red[700]!;
       default:
         return Colors.deepPurple;
@@ -681,6 +846,17 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                                   ),
                                 ],
                               ),
+                              const SizedBox(height: 14),
+                              OutlinedButton.icon(
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: Colors.deepOrange,
+                                  side: const BorderSide(color: Colors.deepOrange),
+                                  padding: const EdgeInsets.symmetric(vertical: 12),
+                                ),
+                                onPressed: _showPaymentQrDialog,
+                                icon: const Icon(Icons.qr_code_2_rounded),
+                                label: const Text('Generate Dynamic Payment QR Code'),
+                              ),
                             ],
                           ),
                         ),
@@ -688,7 +864,85 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                       const SizedBox(height: 24),
 
                       // Status Update Action Buttons
-                      if (!isDelivered && _order!.status.toUpperCase() != 'CANCELLED') ...[
+                      // Urgent 30-Second Offer Banner & Actions when RIDER_ASSIGNED
+                      if (_order!.isPendingAcceptance) ...[
+                        Container(
+                          padding: const EdgeInsets.all(16),
+                          decoration: BoxDecoration(
+                            color: Colors.red[50],
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(color: Colors.red[400]!, width: 1.5),
+                          ),
+                          child: Column(
+                            children: [
+                              Row(
+                                children: [
+                                  const Icon(Icons.alarm_on_rounded, color: Colors.red, size: 28),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        const Text(
+                                          'NEW TASK ASSIGNED',
+                                          style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.red),
+                                        ),
+                                        Text(
+                                          'Respond in ${_order!.remainingOfferSeconds} seconds',
+                                          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.red),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 14),
+                              Row(
+                                children: [
+                                  // Reject Button
+                                  Expanded(
+                                    child: OutlinedButton.icon(
+                                      style: OutlinedButton.styleFrom(
+                                        foregroundColor: Colors.red[800],
+                                        side: BorderSide(color: Colors.red[800]!),
+                                        padding: const EdgeInsets.symmetric(vertical: 14),
+                                      ),
+                                      onPressed: _isUpdatingStatus ? null : () => _performStatusUpdate('REJECTED'),
+                                      icon: const Icon(Icons.close),
+                                      label: const Text('Reject Offer'),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 12),
+                                  // Accept Button
+                                  Expanded(
+                                    child: ElevatedButton.icon(
+                                      style: ElevatedButton.styleFrom(
+                                        backgroundColor: Colors.green[700],
+                                        foregroundColor: Colors.white,
+                                        padding: const EdgeInsets.symmetric(vertical: 14),
+                                      ),
+                                      onPressed: _isUpdatingStatus ? null : () => _performStatusUpdate('ACCEPTED'),
+                                      icon: _isUpdatingStatus
+                                          ? const SizedBox(
+                                              width: 18,
+                                              height: 18,
+                                              child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
+                                            )
+                                          : const Icon(Icons.check_circle),
+                                      label: Text(
+                                        _isUpdatingStatus
+                                            ? 'Processing...'
+                                            : 'Accept Delivery (${_order!.remainingOfferSeconds}s)',
+                                        style: const TextStyle(fontWeight: FontWeight.bold),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                      ] else if (!isDelivered && _order!.status.toUpperCase() != 'CANCELLED' && _order!.status.toUpperCase() != 'REJECTED') ...[
                         if (_order!.status.toUpperCase() != 'OUT_FOR_DELIVERY') ...[
                           ElevatedButton(
                             style: ElevatedButton.styleFrom(

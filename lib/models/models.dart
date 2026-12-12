@@ -1,4 +1,4 @@
-﻿import '../services/api_service.dart';
+import '../services/api_service.dart';
 
 class DeliveryPartnerModel {
   final int? id;
@@ -149,6 +149,8 @@ class OrderModel {
   final String paymentStatus;
   final String createdAt;
   final List<OrderItemModel> items;
+  final int _remainingOfferSecondsOverride;
+  final bool _isPendingAcceptanceOverride;
 
   OrderModel({
     required this.id,
@@ -170,7 +172,32 @@ class OrderModel {
     required this.paymentStatus,
     required this.createdAt,
     required this.items,
-  });
+    int remainingOfferSeconds = -1,
+    bool isPendingAcceptance = false,
+  })  : _remainingOfferSecondsOverride = remainingOfferSeconds,
+        _isPendingAcceptanceOverride = isPendingAcceptance;
+
+  bool get isPendingAcceptance {
+    if (_isPendingAcceptanceOverride) return true;
+    final s = status.toUpperCase();
+    return s == 'ASSIGNED' || s == 'RIDER_ASSIGNED' || s == 'OFFERED';
+  }
+
+  bool get hasTimedOffer => isPendingAcceptance;
+
+  int get remainingOfferSeconds {
+    if (_remainingOfferSecondsOverride >= 0) return _remainingOfferSecondsOverride;
+    if (!isPendingAcceptance) return 0;
+    if (createdAt.isEmpty) return 30;
+    try {
+      final dt = DateTime.parse(createdAt);
+      final diff = DateTime.now().difference(dt).inSeconds;
+      final rem = 30 - diff;
+      return rem > 0 ? rem : 0;
+    } catch (_) {
+      return 30;
+    }
+  }
 
   static double? _parseCoord(dynamic value) {
     if (value == null) return null;
