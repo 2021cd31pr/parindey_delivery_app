@@ -30,6 +30,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
   Timer? _offerCountdownTimer;
   bool _autoTimeoutTriggered = false;
   StreamSubscription? _sseSubscription;
+  DateTime? _lastFetchTime;
 
   @override
   void initState() {
@@ -41,7 +42,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
         _startOfferTimer();
       }
     }
-    _fetchDetail(silent: _order != null);
+    _fetchDetail(silent: _order != null, force: true);
     _listenLiveUpdates();
   }
 
@@ -54,7 +55,12 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
 
   void _listenLiveUpdates() {
     _sseSubscription?.cancel();
-    _sseSubscription = ApiService.connectNotificationSse(widget.phone).listen((event) {
+    _sseSubscription = ApiService.connectNotificationSse(widget.phone).listen((data) {
+      final eventType = data['eventType']?.toString().toUpperCase() ?? '';
+      // Filter out keep-alive PING / INIT / HEARTBEAT events to prevent frequent refreshing
+      if (eventType == 'PING' || eventType == 'HEARTBEAT' || eventType == 'KEEP_ALIVE' || eventType == 'INIT') {
+        return;
+      }
       if (mounted) {
         _fetchDetail(silent: true);
       }
@@ -93,8 +99,13 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
     _performStatusUpdate('REJECTED');
   }
 
-  // Silent live data fetch without full-screen loading flickers
-  Future<void> _fetchDetail({bool silent = false}) async {
+  Future<void> _fetchDetail({bool silent = false, bool force = false}) async {
+    final now = DateTime.now();
+    if (!force && _lastFetchTime != null && now.difference(_lastFetchTime!).inSeconds < 8) {
+      return; // Throttled: Don't fetch details more than once every 8 seconds
+    }
+    _lastFetchTime = now;
+
     if (_order == null && !silent) {
       setState(() => _isLoading = true);
     }
@@ -194,7 +205,6 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
           final String cleanNote = Uri.encodeComponent('Order ${_order!.orderNumber}');
           final String amountStr = _order!.totalAmount.toStringAsFixed(2);
 
-          // Standard NPCI compliant UPI URL scheme
           final String upiUri = 'upi://pay?pa=$currentUpi&pn=$cleanName&am=$amountStr&tn=$cleanNote&cu=INR';
 
           return Padding(
@@ -235,7 +245,6 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                 ),
                 const SizedBox(height: 16),
 
-                // Editable Payee UPI ID (VPA)
                 TextFormField(
                   controller: upiController,
                   decoration: InputDecoration(
@@ -252,7 +261,6 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                 ),
                 const SizedBox(height: 16),
 
-                // Dynamic QR Code View
                 Container(
                   padding: const EdgeInsets.all(16),
                   decoration: BoxDecoration(
@@ -277,7 +285,6 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                 ),
                 const SizedBox(height: 16),
 
-                // Amount Badge
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                   decoration: BoxDecoration(
@@ -482,7 +489,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                             }
                           });
 
-                          _fetchDetail(silent: true);
+                          _fetchDetail(silent: true, force: true);
                         } else {
                           setModalState(() {
                             isSubmittingOtp = false;
@@ -556,7 +563,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
         }
       });
 
-      _fetchDetail(silent: true);
+      _fetchDetail(silent: true, force: true);
     } else {
       final errorMsg = res['message'] ?? 'Failed to update order status';
       ScaffoldMessenger.of(context).showSnackBar(
@@ -603,7 +610,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
         actions: [
           IconButton(
             icon: const Icon(Icons.refresh),
-            onPressed: () => _fetchDetail(silent: false),
+            onPressed: () => _fetchDetail(silent: false, force: true),
           ),
         ],
       ),
@@ -619,7 +626,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                       const Text('Could not load order details'),
                       const SizedBox(height: 12),
                       ElevatedButton(
-                        onPressed: () => _fetchDetail(silent: false),
+                        onPressed: () => _fetchDetail(silent: false, force: true),
                         child: const Text('Retry'),
                       ),
                     ],

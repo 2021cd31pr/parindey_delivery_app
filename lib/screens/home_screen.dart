@@ -28,9 +28,11 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
   String? _partnerName;
   double? _riderRating;
   int _riderRatingCount = 0;
+  DateTime? _lastFetchTime;
 
-  // 30-second Offer Countdown & Siren State
+  // 60-second Offer Countdown & Siren State
   Timer? _offerCountdownTimer;
+  final Map<String, DateTime> _offerReceivedTimeMap = {};
   final Set<String> _processingOfferIds = {};
   final Set<String> _autoDeclinedIds = {};
 
@@ -54,7 +56,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
     WidgetsBinding.instance.addObserver(this);
     _tabController = TabController(length: 2, vsync: this);
     _loadPartnerInfo();
-    _fetchOrders();
+    _fetchOrders(force: true);
     _initGpsTracking();
     _initNotifications();
     _startOfferCountdownTicker();
@@ -64,7 +66,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       _loadPartnerInfo();
-      _fetchOrders();
+      _fetchOrders(force: true);
       _fetchUnreadCount();
       _initGpsTracking();
     }
@@ -82,6 +84,18 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
     super.dispose();
   }
 
+  int _getRemainingOfferSeconds(OrderModel order) {
+    if (!order.isPendingAcceptance) return 0;
+    var receivedAt = _offerReceivedTimeMap[order.id];
+    if (receivedAt == null) {
+      receivedAt = DateTime.now();
+      _offerReceivedTimeMap[order.id] = receivedAt;
+    }
+    final elapsed = DateTime.now().difference(receivedAt).inSeconds;
+    final remaining = 60 - elapsed; // 60 seconds offer window starting when received on phone
+    return remaining > 0 ? remaining : 0;
+  }
+
   void _startOfferCountdownTicker() {
     _offerCountdownTimer?.cancel();
     _offerCountdownTimer = Timer.periodic(const Duration(seconds: 1), (_) {
@@ -91,7 +105,8 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
 
       setState(() {});
       for (final order in pending) {
-        if (order.hasTimedOffer && order.remainingOfferSeconds <= 0 && !_autoDeclinedIds.contains(order.id)) {
+        final rem = _getRemainingOfferSeconds(order);
+        if (rem <= 0 && !_autoDeclinedIds.contains(order.id) && !_processingOfferIds.contains(order.id)) {
           _handleDeclineOffer(order, isTimeout: true);
         }
       }
@@ -137,7 +152,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
     _fcmSubscription = NotificationService.onMessageStream?.listen((message) {
       if (mounted) {
         _fetchUnreadCount();
-        _fetchOrders();
+        _fetchOrders(force: true);
         _loadPartnerInfo();
       }
     });
@@ -155,9 +170,13 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
   void _connectSse() {
     _sseSubscription?.cancel();
     _sseSubscription = ApiService.connectNotificationSse(widget.phone).listen((data) {
+      final eventType = data['eventType']?.toString().toUpperCase() ?? '';
+      if (eventType == 'PING' || eventType == 'HEARTBEAT' || eventType == 'KEEP_ALIVE' || eventType == 'INIT') {
+        return;
+      }
       if (mounted) {
         _fetchUnreadCount();
-        _fetchOrders();
+        _fetchOrders(force: false);
         _loadPartnerInfo();
       }
     });
@@ -202,9 +221,9 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
       if (defaultTargetPlatform == TargetPlatform.android) {
         locationSettings = AndroidSettings(
           accuracy: LocationAccuracy.high,
-          distanceFilter: 10,
+          distanceFilter: 30,
           forceLocationManager: true,
-          intervalDuration: const Duration(seconds: 15),
+          intervalDuration: const Duration(seconds: 45),
           foregroundNotificationConfig: const ForegroundNotificationConfig(
             notificationTitle: "Parindey Delivery Online 🛵",
             notificationText: "Live location sync active for delivery assignments",
@@ -215,7 +234,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
       } else {
         locationSettings = const LocationSettings(
           accuracy: LocationAccuracy.high,
-          distanceFilter: 10,
+          distanceFilter: 30,
         );
       }
 
@@ -231,7 +250,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
         }
       });
 
-      _locationTimer = Timer.periodic(const Duration(seconds: 20), (timer) async {
+      _locationTimer = Timer.periodic(const Duration(seconds: 45), (timer) async {
         if (_isAvailable && mounted) {
           try {
             Position pos = await Geolocator.getCurrentPosition(
@@ -251,13 +270,30 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
     await ApiService.updateLocation(widget.phone, lat, lng);
   }
 
-  Future<void> _fetchOrders() async {
-    setState(() => _isLoadingOrders = true);
+  Future<void> _fetchOrders({bool force = false}) async {
+    final now = DateTime.now();
+    if (!force && _lastFetchTime != null && now.difference(_lastFetchTime!).inSeconds < 8) {
+      return;
+    }
+    _lastFetchTime = now;
+
+    if (_orders.isEmpty) {
+      setState(() => _isLoadingOrders = true);
+    }
+
     final orders = await ApiService.getAssignedOrders(widget.phone);
     if (!mounted) return;
 
     final fetchedIds = orders.map((o) => o.id).toSet();
     _autoDeclinedIds.removeWhere((id) => !fetchedIds.contains(id));
+    _offerReceivedTimeMap.removeWhere((id, _) => !fetchedIds.contains(id));
+
+    // Register newly discovered pending orders into _offerReceivedTimeMap
+    for (final o in orders) {
+      if (o.isPendingAcceptance && !_offerReceivedTimeMap.containsKey(o.id)) {
+        _offerReceivedTimeMap[o.id] = DateTime.now();
+      }
+    }
 
     setState(() {
       _orders = orders;
@@ -270,7 +306,8 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
     await NotificationService.syncPendingOffers(syncCandidates);
 
     for (final o in syncCandidates) {
-      if (o.isPendingAcceptance && o.hasTimedOffer && o.remainingOfferSeconds <= 0) {
+      final rem = _getRemainingOfferSeconds(o);
+      if (o.isPendingAcceptance && rem <= 0) {
         _handleDeclineOffer(o, isTimeout: true);
       }
     }
@@ -284,7 +321,9 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
     final res = await ApiService.acceptOrder(order.id, widget.phone);
     if (!mounted) return;
 
+    _offerReceivedTimeMap.remove(order.id);
     setState(() => _processingOfferIds.remove(order.id));
+
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(res['message']?.toString() ?? 'Order status updated'),
@@ -292,7 +331,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
         duration: const Duration(seconds: 3),
       ),
     );
-    await _fetchOrders();
+    await _fetchOrders(force: true);
   }
 
   Future<void> _handleDeclineOffer(OrderModel order, {bool isTimeout = false}) async {
@@ -306,18 +345,20 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
     final res = await ApiService.declineOrder(
       order.id,
       widget.phone,
-      reason: isTimeout ? 'TIMEOUT_30S' : 'DECLINED',
+      reason: isTimeout ? 'TIMEOUT_60S' : 'DECLINED',
     );
     if (!mounted) return;
 
+    _offerReceivedTimeMap.remove(order.id);
     setState(() => _processingOfferIds.remove(order.id));
+
     if (res['success'] == true) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
             isTimeout
-                ? 'Order ${order.orderNumber} missed (30s timeout) - marked declined & returned to Admin.'
-                : 'Order ${order.orderNumber} declined and returned to Admin.',
+                ? 'Order ${order.orderNumber} offer expired (60s timeout) — returned to pool.'
+                : 'Order ${order.orderNumber} declined.',
           ),
           backgroundColor: isTimeout ? Colors.orange[800] : Colors.grey[800],
           duration: const Duration(seconds: 4),
@@ -331,7 +372,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
         ),
       );
     }
-    await _fetchOrders();
+    await _fetchOrders(force: true);
   }
 
   void _toggleAvailability(bool value) async {
@@ -626,7 +667,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
             icon: const Icon(Icons.refresh),
             tooltip: 'Refresh Orders',
             onPressed: () {
-              _fetchOrders();
+              _fetchOrders(force: true);
               _fetchUnreadCount();
               _initGpsTracking();
             },
@@ -759,7 +800,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
             ),
           ),
 
-          // Urgent 30s Offer Notification Banner for pending acceptance
+          // 60-Second Offer Notification Banner for pending acceptance
           if (_pendingAcceptanceOrders.isNotEmpty)
             Container(
               padding: const EdgeInsets.all(12),
@@ -767,6 +808,8 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
               child: Column(
                 children: _pendingAcceptanceOrders.map((order) {
                   final isProcessing = _processingOfferIds.contains(order.id);
+                  final remSeconds = _getRemainingOfferSeconds(order);
+
                   return Padding(
                     padding: const EdgeInsets.symmetric(vertical: 4.0),
                     child: Row(
@@ -775,7 +818,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                         const SizedBox(width: 10),
                         Expanded(
                           child: Text(
-                            'NEW ORDER #${order.orderNumber} • ${order.remainingOfferSeconds}s LEFT',
+                            'NEW ORDER #${order.orderNumber} • ${remSeconds}s LEFT',
                             style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14),
                           ),
                         ),
@@ -790,7 +833,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                           onPressed: isProcessing ? null : () => _handleAcceptOffer(order),
                           child: isProcessing
                               ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
-                              : Text('ACCEPT (${order.remainingOfferSeconds}s)', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+                              : Text('ACCEPT (${remSeconds}s)', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
                         ),
                       ],
                     ),
@@ -864,13 +907,13 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
   }
 
   Widget _buildOrderList(List<OrderModel> list, {required String emptyMessage}) {
-    if (_isLoadingOrders) {
+    if (_isLoadingOrders && _orders.isEmpty) {
       return const Center(child: CircularProgressIndicator());
     }
 
     if (list.isEmpty) {
       return RefreshIndicator(
-        onRefresh: _fetchOrders,
+        onRefresh: () => _fetchOrders(force: true),
         child: SingleChildScrollView(
           physics: const AlwaysScrollableScrollPhysics(),
           child: Container(
@@ -887,7 +930,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                 ),
                 const SizedBox(height: 12),
                 TextButton.icon(
-                  onPressed: _fetchOrders,
+                  onPressed: () => _fetchOrders(force: true),
                   icon: const Icon(Icons.refresh),
                   label: const Text('Refresh'),
                 ),
@@ -899,7 +942,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
     }
 
     return RefreshIndicator(
-      onRefresh: _fetchOrders,
+      onRefresh: () => _fetchOrders(force: true),
       child: ListView.builder(
         padding: const EdgeInsets.all(12),
         itemCount: list.length,
@@ -907,6 +950,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
           final order = list[index];
           final statusColor = _getStatusColor(order.status);
           final isPending = order.isPendingAcceptance;
+          final remSeconds = _getRemainingOfferSeconds(order);
 
           return Card(
             elevation: 2,
@@ -928,7 +972,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                     ),
                   ),
                 );
-                _fetchOrders();
+                _fetchOrders(force: true);
               },
               child: Padding(
                 padding: const EdgeInsets.all(16.0),
@@ -950,7 +994,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                             border: Border.all(color: statusColor.withOpacity(0.5)),
                           ),
                           child: Text(
-                            isPending ? 'OFFER (${order.remainingOfferSeconds}s)' : order.status.replaceAll('_', ' '),
+                            isPending ? 'OFFER (${remSeconds}s)' : order.status.replaceAll('_', ' '),
                             style: TextStyle(
                               color: statusColor,
                               fontWeight: FontWeight.bold,
