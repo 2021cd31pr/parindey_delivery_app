@@ -1,4 +1,4 @@
-﻿import 'dart:async';
+import 'dart:async';
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -318,11 +318,98 @@ class ApiService {
     return null;
   }
 
+  // POST /api/v1/delivery/orders/{orderId}/accept
+  static Future<Map<String, dynamic>> acceptOrder(String orderId, String phone) async {
+    if (orderId.isEmpty) {
+      return {'success': false, 'message': 'Invalid Order ID'};
+    }
+    final encodedPhone = Uri.encodeQueryComponent(phone);
+    final url = Uri.parse('$baseUrl/api/v1/delivery/orders/$orderId/accept?phone=$encodedPhone');
+    try {
+      final headers = await _getHeaders();
+      final response = await http
+          .post(url, headers: headers, body: jsonEncode({'phone': phone}))
+          .timeout(timeoutDuration);
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        final decoded = jsonDecode(response.body);
+        OrderModel? order;
+        if (decoded is Map<String, dynamic>) {
+          order = OrderModel.fromJson(decoded);
+        }
+        return {
+          'success': true,
+          'order': order,
+          'message': 'Delivery accepted! Head to the restaurant for pickup.',
+        };
+      }
+      String msg = 'Could not accept order (HTTP ${response.statusCode})';
+      try {
+        final data = jsonDecode(response.body);
+        if (data is Map) {
+          msg = (data['message'] ?? data['error'] ?? msg).toString();
+        }
+      } catch (_) {}
+      return {
+        'success': false,
+        'statusCode': response.statusCode,
+        'message': msg,
+      };
+    } catch (e) {
+      return {'success': false, 'message': 'Network error accepting order: $e'};
+    }
+  }
+
+  // POST /api/v1/delivery/orders/{orderId}/decline
+  static Future<Map<String, dynamic>> declineOrder(
+    String orderId,
+    String phone, {
+    String reason = 'DECLINED',
+  }) async {
+    if (orderId.isEmpty) {
+      return {'success': false, 'message': 'Invalid Order ID'};
+    }
+    final encodedPhone = Uri.encodeQueryComponent(phone);
+    final encodedReason = Uri.encodeQueryComponent(reason);
+    final url = Uri.parse('$baseUrl/api/v1/delivery/orders/$orderId/decline?phone=$encodedPhone&reason=$encodedReason');
+    try {
+      final headers = await _getHeaders();
+      final response = await http
+          .post(
+            url,
+            headers: headers,
+            body: jsonEncode({'phone': phone, 'reason': reason}),
+          )
+          .timeout(timeoutDuration);
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        return {
+          'success': true,
+          'message': reason == 'TIMEOUT_30S'
+              ? 'Offer expired after 30s and returned to Admin.'
+              : 'Delivery offer declined.',
+        };
+      }
+      String msg = 'Could not decline order (HTTP ${response.statusCode})';
+      try {
+        final data = jsonDecode(response.body);
+        if (data is Map) {
+          msg = (data['message'] ?? data['error'] ?? msg).toString();
+        }
+      } catch (_) {}
+      return {
+        'success': false,
+        'statusCode': response.statusCode,
+        'message': msg,
+      };
+    } catch (e) {
+      return {'success': false, 'message': 'Network error declining order: $e'};
+    }
+  }
   // PATCH /api/v1/delivery/orders/{orderId}/status
   static Future<Map<String, dynamic>> updateOrderStatus(
     String orderId,
     String status, {
     String? otp,
+    bool paymentCollected = false,
     String? restaurantId,
   }) async {
     if (orderId.isEmpty) {
@@ -338,7 +425,10 @@ class ApiService {
         Uri.parse('$baseUrl/api/v1/restaurants/$restaurantId/orders/$orderId/status'),
     ];
 
-    final Map<String, dynamic> payload = {'status': status};
+    final Map<String, dynamic> payload = {
+      'status': status,
+      if (paymentCollected) 'paymentCollected': true,
+    };
     if (otp != null && otp.trim().isNotEmpty) {
       payload['otp'] = otp.trim();
       payload['deliveryOtp'] = otp.trim();

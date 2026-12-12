@@ -1,7 +1,10 @@
-﻿import 'package:flutter/material.dart';
+import 'dart:async';
+import 'package:flutter/material.dart';
+import 'package:qr/qr.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../models/models.dart';
 import '../services/api_service.dart';
+import '../services/notification_service.dart';
 
 class OrderDetailScreen extends StatefulWidget {
   final String orderId;
@@ -23,6 +26,8 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
   OrderModel? _order;
   bool _isLoading = true;
   bool _isUpdatingStatus = false;
+  Timer? _offerCountdownTimer;
+  bool _autoTimeoutTriggered = false;
 
   @override
   void initState() {
@@ -32,6 +37,30 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
       _isLoading = false;
     }
     _fetchDetail();
+    _startOfferCountdownTicker();
+  }
+
+  @override
+  void dispose() {
+    _offerCountdownTimer?.cancel();
+    super.dispose();
+  }
+
+  void _startOfferCountdownTicker() {
+    _offerCountdownTimer?.cancel();
+    _offerCountdownTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted || _order == null) return;
+      if (!_order!.isPendingAcceptance) return;
+
+      setState(() {});
+      if (_order!.hasTimedOffer &&
+          _order!.remainingOfferSeconds <= 0 &&
+          !_isUpdatingStatus &&
+          !_autoTimeoutTriggered) {
+        _autoTimeoutTriggered = true;
+        _handleDeclineOffer(isTimeout: true);
+      }
+    });
   }
 
   Future<void> _fetchDetail() async {
@@ -107,12 +136,42 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
     }
   }
 
-  void _promptMarkAsDelivered() {
-    final otpController = TextEditingController();
+  Future<void> _promptMarkAsDelivered() async {
+    final order = _order!;
+    final collectOnDelivery = const {'COD', 'CASH', 'CASH_ON_DELIVERY'}
+        .contains(order.paymentMethod.toUpperCase());
+    final profile = collectOnDelivery ? await ApiService.getProfile(widget.phone) : null;
+    if (!mounted) return;
+    if (collectOnDelivery && profile == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not load payment details. Try again.')),
+      );
+      return;
+    }
+    final upiId = profile?['upiId']?.toString() ?? '';
+    final amount = order.totalAmount.toStringAsFixed(2);
+    final paymentUri = upiId.isEmpty || order.totalAmount <= 0 ? null : Uri(
+      scheme: 'upi',
+      host: 'pay',
+      query: {
+        'pa': upiId,
+        'pn': profile?['name']?.toString() ?? 'Parindey Rider',
+        'am': amount,
+        'cu': 'INR',
+        'tr': order.id.replaceAll('-', ''),
+        'tn': 'Parindey order',
+      }.entries.map((entry) =>
+          '${entry.key}=${Uri.encodeComponent(entry.value)}').join('&'),
+    );
+    final qr = paymentUri == null ? null : QrImage(
+      QrCode.fromData(data: paymentUri.toString(), errorCorrectLevel: QrErrorCorrectLevel.M),
+    );
+    var paymentCollected = false;
+    var enteredOtp = '';
     String? dialogError;
     bool isSubmittingOtp = false;
 
-    showModalBottomSheet(
+    await showModalBottomSheet(
       context: context,
       isScrollControlled: true,
       shape: const RoundedRectangleBorder(
@@ -126,7 +185,8 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
             left: 20,
             right: 20,
           ),
-          child: Column(
+          child: SingleChildScrollView(
+            child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -184,8 +244,24 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                 const SizedBox(height: 16),
               ],
 
+              if (qr != null) ...[
+                Center(child: Text('Collect ₹$amount via UPI')),
+                Center(child: SelectableText(upiId)),
+                Center(
+                  child: Semantics(
+                    label: 'UPI payment QR for ₹$amount',
+                    child: CustomPaint(size: const Size.square(200), painter: _UpiQrPainter(qr)),
+                  ),
+                ),
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('I received the full order payment'),
+                  value: paymentCollected,
+                  onChanged: isSubmittingOtp ? null : (value) =>
+                      setModalState(() => paymentCollected = value ?? false),
+                ),
+              ],
               TextFormField(
-                controller: otpController,
                 autofocus: true,
                 keyboardType: TextInputType.number,
                 maxLength: 4,
@@ -202,6 +278,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                   ),
                 ),
                 onChanged: (val) {
+                  enteredOtp = val.trim();
                   if (dialogError != null) {
                     setModalState(() => dialogError = null);
                   } else {
@@ -217,21 +294,22 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                   padding: const EdgeInsets.symmetric(vertical: 16),
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                 ),
-                onPressed: (otpController.text.trim().length == 4 && !isSubmittingOtp)
+                onPressed: (enteredOtp.length == 4 && !isSubmittingOtp && (qr == null || paymentCollected))
                     ? () async {
                         setModalState(() {
                           isSubmittingOtp = true;
                           dialogError = null;
                         });
 
-                        final otp = otpController.text.trim();
+                        final otp = enteredOtp;
                         final res = await ApiService.updateOrderStatus(
                           widget.orderId,
                           'DELIVERED',
                           otp: otp,
+                          paymentCollected: paymentCollected,
                         );
 
-                        if (!mounted) return;
+                        if (!mounted || !ctx.mounted) return;
 
                         if (res['success'] == true) {
                           Navigator.pop(ctx); // Close OTP modal
@@ -257,13 +335,16 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                                 restaurantName: _order!.restaurantName,
                                 restaurantPhone: _order!.restaurantPhone,
                                 restaurantAddress: _order!.restaurantAddress,
+                                restaurantImage: _order!.restaurantImage,
                                 restaurantLatitude: _order!.restaurantLatitude,
                                 restaurantLongitude: _order!.restaurantLongitude,
                                 status: 'DELIVERED',
                                 totalAmount: _order!.totalAmount,
                                 paymentMethod: _order!.paymentMethod,
-                                paymentStatus: _order!.paymentStatus,
+                                paymentStatus: paymentCollected ? 'PAID' : _order!.paymentStatus,
                                 createdAt: _order!.createdAt,
+                                assignedDeliveryAt: _order!.assignedDeliveryAt,
+                                riderOfferExpiresAt: _order!.riderOfferExpiresAt,
                                 items: _order!.items,
                               );
                             }
@@ -291,11 +372,73 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
               ),
             ],
           ),
+          ),
         ),
       ),
     );
   }
 
+  Future<void> _handleAcceptOffer() async {
+    if (_order == null || _isUpdatingStatus) return;
+    setState(() => _isUpdatingStatus = true);
+    await NotificationService.resolveOffer(_order!.id);
+
+    final res = await ApiService.acceptOrder(_order!.id, widget.phone);
+    if (!mounted) return;
+    setState(() => _isUpdatingStatus = false);
+
+    if (res['success'] == true) {
+      final updated = res['order'] as OrderModel?;
+      setState(() {
+        if (updated != null) {
+          _order = updated;
+        }
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(res['message']?.toString() ?? 'Order accepted!'),
+          backgroundColor: Colors.green[700],
+        ),
+      );
+      _fetchDetail();
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(res['message']?.toString() ?? 'Could not accept delivery offer'),
+          backgroundColor: Colors.red[700],
+        ),
+      );
+      _fetchDetail();
+    }
+  }
+
+  Future<void> _handleDeclineOffer({bool isTimeout = false}) async {
+    if (_order == null || _isUpdatingStatus) return;
+    setState(() => _isUpdatingStatus = true);
+    await NotificationService.resolveOffer(_order!.id);
+
+    final res = await ApiService.declineOrder(
+      _order!.id,
+      widget.phone,
+      reason: isTimeout ? 'TIMEOUT_30S' : 'DECLINED',
+    );
+    if (!mounted) return;
+    setState(() => _isUpdatingStatus = false);
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          isTimeout
+              ? '30s timer expired - offer declined and returned to Admin.'
+              : (res['message']?.toString() ?? 'Order declined.'),
+        ),
+        backgroundColor: isTimeout ? Colors.orange[800] : Colors.grey[800],
+      ),
+    );
+    if (Navigator.canPop(context)) {
+      Navigator.pop(context, true);
+    }
+  }
   Future<void> _performStatusUpdate(String newStatus) async {
     setState(() => _isUpdatingStatus = true);
 
@@ -327,6 +470,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
             restaurantName: _order!.restaurantName,
             restaurantPhone: _order!.restaurantPhone,
             restaurantAddress: _order!.restaurantAddress,
+            restaurantImage: _order!.restaurantImage,
             restaurantLatitude: _order!.restaurantLatitude,
             restaurantLongitude: _order!.restaurantLongitude,
             status: newStatus,
@@ -334,6 +478,8 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
             paymentMethod: _order!.paymentMethod,
             paymentStatus: _order!.paymentStatus,
             createdAt: _order!.createdAt,
+            assignedDeliveryAt: _order!.assignedDeliveryAt,
+            riderOfferExpiresAt: _order!.riderOfferExpiresAt,
             items: _order!.items,
           );
         }
@@ -354,6 +500,11 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
 
   Color _getStatusColor(String status) {
     switch (status.toUpperCase()) {
+      case 'RIDER_ASSIGNED':
+        return Colors.red[700]!;
+      case 'OUT_FOR_PICKUP':
+      case 'REACHED_RESTAURANT':
+        return Colors.indigo[700]!;
       case 'OUT_FOR_DELIVERY':
         return Colors.orange[800]!;
       case 'DELIVERED':
@@ -688,7 +839,86 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                       const SizedBox(height: 24),
 
                       // Status Update Action Buttons
-                      if (!isDelivered && _order!.status.toUpperCase() != 'CANCELLED') ...[
+                      // Urgent 30-Second Offer Banner & Actions when RIDER_ASSIGNED
+                      if (_order!.isPendingAcceptance) ...[
+                        Container(
+                          padding: const EdgeInsets.all(16),
+                          decoration: BoxDecoration(
+                            color: Colors.red[50],
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(color: Colors.red[400]!, width: 1.5),
+                          ),
+                          child: Column(
+                            children: [
+                              Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Icon(Icons.timer, color: Colors.red[700], size: 22),
+                                  const SizedBox(width: 8),
+                                  Text(
+                                    'ACCEPT WITHIN ${_order!.remainingOfferSeconds}s',
+                                    style: TextStyle(
+                                      color: Colors.red[900],
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 16,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 6),
+                              Text(
+                                'If not accepted within 30 seconds, this order is automatically marked as declined and reassigned.',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(color: Colors.red[800], fontSize: 12),
+                              ),
+                              const SizedBox(height: 14),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: OutlinedButton.icon(
+                                      style: OutlinedButton.styleFrom(
+                                        foregroundColor: Colors.red[700],
+                                        side: BorderSide(color: Colors.red[400]!),
+                                        padding: const EdgeInsets.symmetric(vertical: 14),
+                                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                                      ),
+                                      onPressed: _isUpdatingStatus ? null : () => _handleDeclineOffer(),
+                                      icon: const Icon(Icons.close),
+                                      label: const Text('Decline', style: TextStyle(fontWeight: FontWeight.bold)),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    flex: 2,
+                                    child: ElevatedButton.icon(
+                                      style: ElevatedButton.styleFrom(
+                                        backgroundColor: Colors.green[700],
+                                        foregroundColor: Colors.white,
+                                        padding: const EdgeInsets.symmetric(vertical: 14),
+                                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                                      ),
+                                      onPressed: _isUpdatingStatus ? null : _handleAcceptOffer,
+                                      icon: _isUpdatingStatus
+                                          ? const SizedBox(
+                                              width: 18,
+                                              height: 18,
+                                              child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
+                                            )
+                                          : const Icon(Icons.check_circle),
+                                      label: Text(
+                                        _isUpdatingStatus
+                                            ? 'Processing...'
+                                            : 'Accept Delivery (${_order!.remainingOfferSeconds}s)',
+                                        style: const TextStyle(fontWeight: FontWeight.bold),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                      ] else if (!isDelivered && _order!.status.toUpperCase() != 'CANCELLED') ...[
                         if (_order!.status.toUpperCase() != 'OUT_FOR_DELIVERY') ...[
                           ElevatedButton(
                             style: ElevatedButton.styleFrom(
@@ -767,4 +997,29 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                 ),
     );
   }
+}
+
+class _UpiQrPainter extends CustomPainter {
+  final QrImage qr;
+
+  _UpiQrPainter(this.qr);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.drawRect(Offset.zero & size, Paint()..color = Colors.white);
+    final module = (size.width / (qr.moduleCount + 8)).floorToDouble();
+    final offset = ((size.width - qr.moduleCount * module) / 2).floorToDouble();
+    final dark = Paint()..color = Colors.black;
+    for (var row = 0; row < qr.moduleCount; row++) {
+      for (var column = 0; column < qr.moduleCount; column++) {
+        if (qr.isDark(row, column)) {
+          canvas.drawRect(Rect.fromLTWH(offset + column * module,
+              offset + row * module, module, module), dark);
+        }
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_UpiQrPainter oldDelegate) => oldDelegate.qr != qr;
 }

@@ -1,4 +1,4 @@
-﻿import '../services/api_service.dart';
+import '../services/api_service.dart';
 
 class DeliveryPartnerModel {
   final int? id;
@@ -148,6 +148,8 @@ class OrderModel {
   final String paymentMethod;
   final String paymentStatus;
   final String createdAt;
+  final String? assignedDeliveryAt;
+  final String? riderOfferExpiresAt;
   final List<OrderItemModel> items;
 
   OrderModel({
@@ -169,8 +171,38 @@ class OrderModel {
     required this.paymentMethod,
     required this.paymentStatus,
     required this.createdAt,
+    this.assignedDeliveryAt,
+    this.riderOfferExpiresAt,
     required this.items,
   });
+
+  static String? _parseTimestampString(dynamic raw) {
+    if (raw == null) return null;
+    if (raw is num) {
+      final intVal = raw.toInt();
+      final ms = intVal > 1000000000000 ? intVal : intVal * 1000;
+      return DateTime.fromMillisecondsSinceEpoch(ms, isUtc: true).toIso8601String();
+    }
+    final str = raw.toString().trim();
+    return str.isEmpty ? null : str;
+  }
+
+  bool get isPendingAcceptance => status.toUpperCase() == 'RIDER_ASSIGNED';
+
+  DateTime? get riderOfferExpiresAtDate {
+    if (riderOfferExpiresAt == null || riderOfferExpiresAt!.isEmpty) return null;
+    return DateTime.tryParse(riderOfferExpiresAt!)?.toUtc();
+  }
+
+  bool get hasTimedOffer => riderOfferExpiresAtDate != null;
+
+  int get remainingOfferSeconds {
+    final expiry = riderOfferExpiresAtDate;
+    if (expiry == null) return 30;
+    final diffMs = expiry.difference(DateTime.now().toUtc()).inMilliseconds;
+    if (diffMs <= 0) return 0;
+    return (diffMs / 1000).ceil();
+  }
 
   static double? _parseCoord(dynamic value) {
     if (value == null) return null;
@@ -308,6 +340,8 @@ class OrderModel {
       paymentMethod: json['paymentMethod']?.toString() ?? json['paymentMode']?.toString() ?? 'CASH',
       paymentStatus: json['paymentStatus']?.toString() ?? 'PENDING',
       createdAt: json['createdAt']?.toString() ?? json['orderTime']?.toString() ?? '',
+      assignedDeliveryAt: _parseTimestampString(json['assignedDeliveryAt']),
+      riderOfferExpiresAt: _parseTimestampString(json['riderOfferExpiresAt']),
       items: itemsList,
     );
   }
@@ -332,6 +366,8 @@ class OrderModel {
       'paymentMethod': paymentMethod,
       'paymentStatus': paymentStatus,
       'createdAt': createdAt,
+      if (assignedDeliveryAt != null) 'assignedDeliveryAt': assignedDeliveryAt,
+      if (riderOfferExpiresAt != null) 'riderOfferExpiresAt': riderOfferExpiresAt,
       'items': items.map((e) => e.toJson()).toList(),
     };
   }

@@ -18,16 +18,25 @@ class HomeScreen extends StatefulWidget {
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateMixin {
+class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   late TabController _tabController;
   bool _isAvailable = true;
   bool _isTogglingAvailability = false;
   List<OrderModel> _orders = [];
   bool _isLoadingOrders = true;
   String? _partnerName;
+  double? _riderRating;
+  int _riderRatingCount = 0;
+
+  // 30-second Offer Countdown & Siren State
+  Timer? _offerCountdownTimer;
+  final Set<String> _processingOfferIds = {};
+  final Set<String> _autoDeclinedIds = {};
 
   // Notification State
   int _unreadNotificationCount = 0;
+  int? _unsettledCollectionPaise;
+  bool _settlementRequired = false;
   List<Map<String, dynamic>> _notifications = [];
   StreamSubscription? _sseSubscription;
   StreamSubscription<RemoteMessage>? _fcmSubscription;
@@ -40,26 +49,77 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _tabController = TabController(length: 2, vsync: this);
     _loadPartnerInfo();
     _fetchOrders();
     _initGpsTracking();
     _initNotifications();
+    _startOfferCountdownTicker();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _loadPartnerInfo();
+      _fetchOrders();
+      _fetchUnreadCount();
+    }
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _tabController.dispose();
     _locationTimer?.cancel();
+    _offerCountdownTimer?.cancel();
     _sseSubscription?.cancel();
     _fcmSubscription?.cancel();
     super.dispose();
   }
 
+  void _startOfferCountdownTicker() {
+    _offerCountdownTimer?.cancel();
+    _offerCountdownTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted) return;
+      final pending = _pendingAcceptanceOrders;
+      if (pending.isEmpty) return;
+
+      setState(() {});
+      for (final order in pending) {
+        if (order.hasTimedOffer &&
+            order.remainingOfferSeconds <= 0 &&
+            !_processingOfferIds.contains(order.id) &&
+            !_autoDeclinedIds.contains(order.id)) {
+          _handleDeclineOffer(order, isTimeout: true);
+        }
+      }
+    });
+  }
+
   Future<void> _loadPartnerInfo() async {
     final prefs = await SharedPreferences.getInstance();
+    if (mounted) {
+      setState(() {
+        _partnerName = prefs.getString('partner_name') ?? 'Rider';
+      });
+    }
+    final profile = await ApiService.getProfile(widget.phone);
+    if (!mounted || profile == null) return;
+    final fetchedName = profile['name']?.toString().trim();
+    if (fetchedName != null && fetchedName.isNotEmpty) {
+      await prefs.setString('partner_name', fetchedName);
+    }
+    if (!mounted) return;
     setState(() {
-      _partnerName = prefs.getString('partner_name') ?? 'Rider';
+      if (fetchedName != null && fetchedName.isNotEmpty) {
+        _partnerName = fetchedName;
+      }
+      _unsettledCollectionPaise = (profile['unsettledCollectionPaise'] as num?)?.toInt();
+      _settlementRequired = profile['settlementRequired'] == true;
+      _isAvailable = profile['available'] == true;
+      _riderRating = (profile['rating'] as num?)?.toDouble();
+      _riderRatingCount = (profile['ratingCount'] as num?)?.toInt() ?? 0;
     });
   }
 
@@ -72,6 +132,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
       if (mounted) {
         _fetchUnreadCount();
         _fetchOrders();
+        _loadPartnerInfo();
       }
     });
 
@@ -92,6 +153,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
       if (mounted) {
         _fetchUnreadCount();
         _fetchOrders();
+        _loadPartnerInfo();
       }
     });
   }
@@ -146,12 +208,86 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
   Future<void> _fetchOrders() async {
     setState(() => _isLoadingOrders = true);
     final orders = await ApiService.getAssignedOrders(widget.phone);
-    if (mounted) {
-      setState(() {
-        _orders = orders;
-        _isLoadingOrders = false;
-      });
+    if (!mounted) return;
+
+    // Clean stale IDs no longer returned by backend
+    final fetchedIds = orders.map((o) => o.id).toSet();
+    _autoDeclinedIds.removeWhere((id) => !fetchedIds.contains(id));
+
+    setState(() {
+      _orders = orders;
+      _isLoadingOrders = false;
+    });
+
+    final syncCandidates = orders
+        .where((o) => !_autoDeclinedIds.contains(o.id) && !_processingOfferIds.contains(o.id))
+        .toList();
+    await NotificationService.syncPendingOffers(syncCandidates);
+
+    // Immediately auto-decline any timed-out pending offer discovered on fetch/resume
+    for (final o in syncCandidates) {
+      if (o.isPendingAcceptance && o.hasTimedOffer && o.remainingOfferSeconds <= 0) {
+        _handleDeclineOffer(o, isTimeout: true);
+      }
     }
+  }
+
+  Future<void> _handleAcceptOffer(OrderModel order) async {
+    if (_processingOfferIds.contains(order.id)) return;
+    setState(() => _processingOfferIds.add(order.id));
+    await NotificationService.resolveOffer(order.id);
+
+    final res = await ApiService.acceptOrder(order.id, widget.phone);
+    if (!mounted) return;
+
+    setState(() => _processingOfferIds.remove(order.id));
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(res['message']?.toString() ?? 'Order status updated'),
+        backgroundColor: res['success'] == true ? Colors.green[700] : Colors.red[700],
+        duration: const Duration(seconds: 3),
+      ),
+    );
+    await _fetchOrders();
+  }
+
+  Future<void> _handleDeclineOffer(OrderModel order, {bool isTimeout = false}) async {
+    if (_processingOfferIds.contains(order.id)) return;
+    setState(() {
+      _processingOfferIds.add(order.id);
+      if (isTimeout) _autoDeclinedIds.add(order.id);
+    });
+    await NotificationService.resolveOffer(order.id);
+
+    final res = await ApiService.declineOrder(
+      order.id,
+      widget.phone,
+      reason: isTimeout ? 'TIMEOUT_30S' : 'DECLINED',
+    );
+    if (!mounted) return;
+
+    setState(() => _processingOfferIds.remove(order.id));
+    if (res['success'] == true) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            isTimeout
+                ? 'Order ${order.orderNumber} missed (30s timeout) - marked declined & returned to Admin.'
+                : 'Order ${order.orderNumber} declined and returned to Admin.',
+          ),
+          backgroundColor: isTimeout ? Colors.orange[800] : Colors.grey[800],
+          duration: const Duration(seconds: 4),
+        ),
+      );
+    } else if (!isTimeout) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(res['message']?.toString() ?? 'Could not decline order'),
+          backgroundColor: Colors.red[700],
+        ),
+      );
+    }
+    await _fetchOrders();
   }
 
   void _toggleAvailability(bool value) async {
@@ -294,6 +430,23 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
             const Divider(height: 24),
             ListTile(
               contentPadding: EdgeInsets.zero,
+              title: const Text('Customer Rating'),
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.star_rounded, color: Colors.amber, size: 20),
+                  const SizedBox(width: 4),
+                  Text(
+                    _riderRatingCount > 0 && _riderRating != null
+                        ? '${_riderRating!.toStringAsFixed(1)} ($_riderRatingCount)'
+                        : (_riderRating != null ? '${_riderRating!.toStringAsFixed(1)} (New)' : 'New'),
+                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                  ),
+                ],
+              ),
+            ),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
               title: const Text('Total Deliveries Completed'),
               trailing: Text(
                 '${data?['totalDeliveries'] ?? data?['completedOrders'] ?? _deliveredOrders.length}',
@@ -328,6 +481,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
   }
 
   void _logout() async {
+    await NotificationService.stopSiren();
     final prefs = await SharedPreferences.getInstance();
     await prefs.clear();
     if (!mounted) return;
@@ -336,6 +490,12 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
       MaterialPageRoute(builder: (context) => const LoginScreen()),
       (route) => false,
     );
+  }
+
+  List<OrderModel> get _pendingAcceptanceOrders {
+    return _orders
+        .where((o) => o.isPendingAcceptance && !_autoDeclinedIds.contains(o.id))
+        .toList();
   }
 
   List<OrderModel> get _activeOrders {
@@ -354,6 +514,11 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
 
   Color _getStatusColor(String status) {
     switch (status.toUpperCase()) {
+      case 'RIDER_ASSIGNED':
+        return Colors.red[700]!;
+      case 'OUT_FOR_PICKUP':
+      case 'REACHED_RESTAURANT':
+        return Colors.indigo[700]!;
       case 'OUT_FOR_DELIVERY':
         return Colors.orange[800]!;
       case 'DELIVERED':
@@ -424,6 +589,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
             icon: const Icon(Icons.refresh),
             tooltip: 'Refresh Orders',
             onPressed: () {
+              _loadPartnerInfo();
               _fetchOrders();
               _fetchUnreadCount();
               _initGpsTracking();
@@ -460,6 +626,19 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
       ),
       body: Column(
         children: [
+          if (_unsettledCollectionPaise != null)
+            ListTile(
+              leading: Icon(_settlementRequired ? Icons.lock_outline : Icons.account_balance_wallet_outlined),
+              title: Text(_settlementRequired
+                  ? 'Settlement required · new orders paused'
+                  : 'Collection settlement'),
+              subtitle: Text('₹${(_unsettledCollectionPaise! / 100).toStringAsFixed(2)} unsettled · ₹1,000 limit'),
+              trailing: IconButton(
+                tooltip: 'Refresh settlement status',
+                onPressed: _loadPartnerInfo,
+                icon: const Icon(Icons.refresh),
+              ),
+            ),
           // Online / Offline Status Toggle Card
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
@@ -483,7 +662,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        _isAvailable ? 'Status: ONLINE' : 'Status: OFFLINE',
+                        _settlementRequired ? 'Status: PAUSED' : (_isAvailable ? 'Status: ONLINE' : 'Status: OFFLINE'),
                         style: TextStyle(
                           fontWeight: FontWeight.bold,
                           fontSize: 16,
@@ -491,16 +670,44 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                         ),
                       ),
                       Text(
-                        _isAvailable ? 'Ready to receive order assignments' : 'Turn online to start receiving orders',
+                        _settlementRequired ? 'Waiting for admin to confirm settlement' : (_isAvailable ? 'Ready to receive order assignments' : 'Turn online to start receiving orders'),
                         style: TextStyle(fontSize: 12, color: Colors.grey[600]),
                       ),
                     ],
                   ),
                 ),
+                if (_riderRating != null)
+                  Container(
+                    margin: const EdgeInsets.only(right: 8),
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: Colors.amber[50],
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: Colors.amber[300]!),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.star_rounded, size: 15, color: Colors.amber[800]),
+                        const SizedBox(width: 3),
+                        Text(
+                          _riderRatingCount > 0
+                              ? '${_riderRating!.toStringAsFixed(1)} ($_riderRatingCount)'
+                              : _riderRating!.toStringAsFixed(1),
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                            color: Colors.amber[900],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 Switch.adaptive(
-                  value: _isAvailable,
+                  value: _isAvailable && !_settlementRequired,
                   activeColor: Colors.green,
-                  onChanged: _isTogglingAvailability ? null : _toggleAvailability,
+                  onChanged: _isTogglingAvailability || _settlementRequired
+                      ? null : _toggleAvailability,
                 ),
               ],
             ),
@@ -538,6 +745,134 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
               ],
             ),
           ),
+
+          // Urgent 30-Second Incoming Delivery Offer Banner(s)
+          if (_pendingAcceptanceOrders.isNotEmpty)
+            Container(
+              constraints: const BoxConstraints(maxHeight: 230),
+              child: ListView.builder(
+                shrinkWrap: true,
+                padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+                itemCount: _pendingAcceptanceOrders.length,
+                itemBuilder: (context, index) {
+                  final offer = _pendingAcceptanceOrders[index];
+                  final remaining = offer.remainingOfferSeconds;
+                  final isBusy = _processingOfferIds.contains(offer.id);
+
+                  return Container(
+                    margin: const EdgeInsets.only(bottom: 8),
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: Colors.red[50],
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: Colors.red[400]!, width: 1.5),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.red.withOpacity(0.12),
+                          blurRadius: 8,
+                          offset: const Offset(0, 3),
+                        ),
+                      ],
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Row(
+                              children: [
+                                Icon(Icons.notifications_active, color: Colors.red[700], size: 20),
+                                const SizedBox(width: 6),
+                                Text(
+                                  'NEW ORDER ${offer.orderNumber}',
+                                  style: TextStyle(
+                                    color: Colors.red[900],
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 14,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                              decoration: BoxDecoration(
+                                color: remaining <= 10 ? Colors.red[700] : Colors.deepOrange,
+                                borderRadius: BorderRadius.circular(20),
+                              ),
+                              child: Text(
+                                '${remaining}s left',
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          'Pickup: ${offer.restaurantName}',
+                          style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        if (offer.customerAddress.isNotEmpty)
+                          Text(
+                            'Drop: ${offer.customerAddress}',
+                            style: TextStyle(color: Colors.grey[700], fontSize: 12),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        const SizedBox(height: 10),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: OutlinedButton.icon(
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: Colors.red[700],
+                                  side: BorderSide(color: Colors.red[400]!),
+                                  padding: const EdgeInsets.symmetric(vertical: 10),
+                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                                ),
+                                onPressed: isBusy ? null : () => _handleDeclineOffer(offer),
+                                icon: const Icon(Icons.close, size: 18),
+                                label: const Text('Decline', style: TextStyle(fontWeight: FontWeight.bold)),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              flex: 2,
+                              child: ElevatedButton.icon(
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: Colors.green[700],
+                                  foregroundColor: Colors.white,
+                                  padding: const EdgeInsets.symmetric(vertical: 10),
+                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                                ),
+                                onPressed: isBusy ? null : () => _handleAcceptOffer(offer),
+                                icon: isBusy
+                                    ? const SizedBox(
+                                        width: 16,
+                                        height: 16,
+                                        child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
+                                      )
+                                    : const Icon(Icons.check_circle, size: 18),
+                                label: Text(
+                                  isBusy ? 'Processing...' : 'Accept (${remaining}s)',
+                                  style: const TextStyle(fontWeight: FontWeight.bold),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              ),
+            ),
 
           // Tabs
           TabBar(
@@ -665,6 +1000,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                   ),
                 );
                 _fetchOrders();
+                _loadPartnerInfo();
               },
               child: Padding(
                 padding: const EdgeInsets.all(16.0),
@@ -687,7 +1023,9 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                             border: Border.all(color: statusColor.withOpacity(0.5)),
                           ),
                           child: Text(
-                            order.status.replaceAll('_', ' '),
+                            order.isPendingAcceptance
+                                ? 'ACCEPT IN ${order.remainingOfferSeconds}s'
+                                : order.status.replaceAll('_', ' '),
                             style: TextStyle(
                               color: statusColor,
                               fontWeight: FontWeight.bold,
