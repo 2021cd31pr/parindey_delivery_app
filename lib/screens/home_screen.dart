@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -108,7 +109,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
       enableDrag: false,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (ctx) => _NewOrderBottomSheet(
+      builder: (ctx) => RiderOfferSheet(
         order: order,
         getRemainingSeconds: _getRemainingOfferSeconds,
         onAccept: (ord) => _respondToOffer(ord, accept: true),
@@ -290,13 +291,23 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
           : await ApiService.declineOrder(order.id, widget.phone);
       if (!mounted) return false;
       final success = result['success'] == true;
-      if (success) await NotificationService.resolveOffer(order.id);
-      if (!mounted) return false;
+      if (success) {
+        final updatedOrder = result['order'];
+        if (updatedOrder is OrderModel && updatedOrder.id == order.id) {
+          setState(() {
+            _orders = [
+              for (final current in _orders)
+                if (current.id == order.id) updatedOrder else current,
+            ];
+          });
+        }
+        unawaited(NotificationService.resolveOffer(order.id));
+      }
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         content: Text(result['message']?.toString() ?? 'Could not update offer.'),
         backgroundColor: success ? Colors.green[700] : Colors.red[700],
       ));
-      await _fetchOrders(force: true);
+      unawaited(_fetchOrders(force: true));
       return success;
     } finally {
       _processingOfferIds.remove(order.id);
@@ -1004,13 +1015,14 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
   }
 }
 
-class _NewOrderBottomSheet extends StatefulWidget {
+class RiderOfferSheet extends StatefulWidget {
   final OrderModel order;
   final int Function(OrderModel) getRemainingSeconds;
   final Future<bool> Function(OrderModel) onAccept;
   final Future<bool> Function(OrderModel) onDecline;
 
-  const _NewOrderBottomSheet({
+  const RiderOfferSheet({
+    super.key,
     required this.order,
     required this.getRemainingSeconds,
     required this.onAccept,
@@ -1018,21 +1030,36 @@ class _NewOrderBottomSheet extends StatefulWidget {
   });
 
   @override
-  State<_NewOrderBottomSheet> createState() => _NewOrderBottomSheetState();
+  State<RiderOfferSheet> createState() => _RiderOfferSheetState();
 }
 
-class _NewOrderBottomSheetState extends State<_NewOrderBottomSheet> {
+class _RiderOfferSheetState extends State<RiderOfferSheet> {
   Timer? _timer;
   double _progress = 0;
   bool _processing = false;
+  bool _closing = false;
+
+  void _closeOffer() {
+    if (_closing || !mounted) return;
+    final route = ModalRoute.of(context);
+    final navigator = route?.navigator;
+    if (route == null || navigator == null || !route.isActive) return;
+    _closing = true;
+    _timer?.cancel();
+    if (route.isCurrent) {
+      navigator.pop();
+    } else {
+      navigator.removeRoute(route);
+    }
+  }
 
   Future<void> _respond({required bool accept}) async {
-    if (_processing || widget.getRemainingSeconds(widget.order) <= 0) return;
+    if (_closing || _processing || widget.getRemainingSeconds(widget.order) <= 0) return;
     setState(() => _processing = true);
     final success = await (accept ? widget.onAccept(widget.order) : widget.onDecline(widget.order));
     if (!mounted) return;
     if (success || widget.getRemainingSeconds(widget.order) <= 0) {
-      Navigator.pop(context);
+      _closeOffer();
     } else {
       setState(() {
         _processing = false;
@@ -1047,9 +1074,9 @@ class _NewOrderBottomSheetState extends State<_NewOrderBottomSheet> {
   void initState() {
     super.initState();
     _timer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (!mounted) return;
+      if (!mounted || _closing) return;
       if (!_processing && widget.getRemainingSeconds(widget.order) <= 0) {
-        Navigator.pop(context);
+        _closeOffer();
       } else {
         setState(() {});
       }
@@ -1070,7 +1097,7 @@ class _NewOrderBottomSheetState extends State<_NewOrderBottomSheet> {
     final dropKm = widget.order.dropDistanceKm;
     final etaMins = widget.order.pickupEtaMinutes;
     final estimatedEarnings = widget.order.riderPay;
-    final canAccept = !_processing && remSeconds > 0;
+    final canAccept = !_closing && !_processing && remSeconds > 0;
     final pickup = pickupKm == null ? '—' : '${pickupKm.toStringAsFixed(1)} km';
     final drop = dropKm == null ? '—' : '${dropKm.toStringAsFixed(2)} km';
 
@@ -1229,68 +1256,90 @@ class _NewOrderBottomSheetState extends State<_NewOrderBottomSheet> {
             ),
             const SizedBox(height: 24),
 
-            // Accept order Button
-            LayoutBuilder(builder: (context, constraints) => GestureDetector(
-              onTap: canAccept ? () => _respond(accept: true) : null,
-              onHorizontalDragUpdate: !canAccept ? null : (details) {
-                final width = (constraints.maxWidth - 80).clamp(1.0, 1000.0);
-                setState(() => _progress = (_progress + details.delta.dx / width).clamp(0.0, 1.0));
-              },
-              onHorizontalDragEnd: !canAccept ? null : (_) {
-                if (_progress >= .8) {
-                  _respond(accept: true);
-                } else {
-                  setState(() => _progress = 0);
-                }
-              },
-
-              child: Container(
-                height: 60,
-                decoration: BoxDecoration(
-                  color: const Color(0xFF38B000),
-                  borderRadius: BorderRadius.circular(30),
-                ),
-                child: Row(
-                  children: [
-                    const SizedBox(width: 6),
-                    Transform.translate(
-                      offset: Offset(_progress * (constraints.maxWidth - 75), 0),
-                      child: Container(
-                      width: 48,
-                      height: 48,
-                      decoration: const BoxDecoration(
-                        color: Color(0xFF2B4C3F),
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Icon(
-                        Icons.arrow_forward_rounded,
-                        color: Colors.white,
-                        size: 26,
-                      ),
+            LayoutBuilder(
+              builder: (context, constraints) {
+                const thumbSize = 48.0;
+                const inset = 6.0;
+                final travel = (constraints.maxWidth - thumbSize - 2 * inset)
+                    .clamp(1.0, double.infinity);
+                return GestureDetector(
+                  key: const ValueKey('accept-order-slider'),
+                  behavior: HitTestBehavior.opaque,
+                  dragStartBehavior: DragStartBehavior.down,
+                  onTap: canAccept ? () => _respond(accept: true) : null,
+                  onHorizontalDragUpdate: canAccept
+                      ? (details) {
+                          setState(() {
+                            _progress = (_progress + details.delta.dx / travel)
+                                .clamp(0.0, 1.0);
+                          });
+                        }
+                      : null,
+                  onHorizontalDragCancel: canAccept
+                      ? () => setState(() => _progress = 0)
+                      : null,
+                  onHorizontalDragEnd: canAccept
+                      ? (_) {
+                          if (_progress >= 0.75) {
+                            setState(() => _progress = 1);
+                            _respond(accept: true);
+                          } else {
+                            setState(() => _progress = 0);
+                          }
+                        }
+                      : null,
+                  child: Container(
+                    height: 60,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF38B000),
+                      borderRadius: BorderRadius.circular(30),
                     ),
-                    ),
-                    Expanded(
-                      child: Center(
-                        child: _processing
-                            ? const SizedBox(
-                                width: 24,
-                                height: 24,
-                                child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2.5),
-                              )
-                            : const Text(
-                                'Accept order',
-                                style: TextStyle(
-                                  fontSize: 19,
-                                  fontWeight: FontWeight.bold,
-                                  color: Colors.white,
+                    child: Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        Center(
+                          child: _processing
+                              ? const SizedBox(
+                                  width: 24,
+                                  height: 24,
+                                  child: CircularProgressIndicator(
+                                    color: Colors.white,
+                                    strokeWidth: 2.5,
+                                  ),
+                                )
+                              : Opacity(
+                                  opacity: 1 - _progress,
+                                  child: const Text(
+                                    'Accept order',
+                                    style: TextStyle(
+                                      fontSize: 19,
+                                      fontWeight: FontWeight.bold,
+                                      color: Colors.white,
+                                    ),
+                                  ),
                                 ),
-                              ),
-                      ),
+                        ),
+                        Positioned(
+                          left: inset + _progress * travel,
+                          child: Container(
+                            width: thumbSize,
+                            height: thumbSize,
+                            decoration: const BoxDecoration(
+                              color: Color(0xFF2B4C3F),
+                              shape: BoxShape.circle,
+                            ),
+                            child: const Icon(
+                              Icons.arrow_forward_rounded,
+                              color: Colors.white,
+                              size: 26,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
-                    const SizedBox(width: 54),
-                  ],
-                ),
-              )),
+                  ),
+                );
+              },
             ),
 
             const SizedBox(height: 10),
