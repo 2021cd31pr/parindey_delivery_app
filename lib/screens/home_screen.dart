@@ -35,6 +35,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
   final Map<String, DateTime> _offerReceivedTimeMap = {};
   final Set<String> _processingOfferIds = {};
   final Set<String> _autoDeclinedIds = {};
+  String? _activeBottomSheetOrderId;
 
   // Notification State
   int _unreadNotificationCount = 0;
@@ -92,7 +93,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
       _offerReceivedTimeMap[order.id] = receivedAt;
     }
     final elapsed = DateTime.now().difference(receivedAt).inSeconds;
-    final remaining = 60 - elapsed; // 60 seconds offer window starting when received on phone
+    final remaining = 60 - elapsed;
     return remaining > 0 ? remaining : 0;
   }
 
@@ -104,9 +105,14 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
       if (pending.isEmpty) return;
 
       setState(() {});
+      _checkAndShowNewOrderBottomSheet();
+
       for (final order in pending) {
         final rem = _getRemainingOfferSeconds(order);
         if (rem <= 0 && !_autoDeclinedIds.contains(order.id) && !_processingOfferIds.contains(order.id)) {
+          if (_activeBottomSheetOrderId == order.id && Navigator.canPop(context)) {
+            Navigator.pop(context);
+          }
           _handleDeclineOffer(order, isTimeout: true);
         }
       }
@@ -117,6 +123,293 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
     return _orders
         .where((o) => o.isPendingAcceptance && !_autoDeclinedIds.contains(o.id))
         .toList();
+  }
+
+  void _checkAndShowNewOrderBottomSheet() {
+    if (!mounted || !_isAvailable) return;
+    final pending = _pendingAcceptanceOrders;
+    if (pending.isEmpty) return;
+
+    final order = pending.first;
+    if (_activeBottomSheetOrderId == order.id) return;
+
+    _activeBottomSheetOrderId = order.id;
+
+    showModalBottomSheet(
+      context: context,
+      isDismissible: false,
+      enableDrag: false,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => _buildNewOrderOfferBottomSheet(ctx, order),
+    ).then((_) {
+      if (_activeBottomSheetOrderId == order.id) {
+        _activeBottomSheetOrderId = null;
+      }
+    });
+  }
+
+  Widget _buildNewOrderOfferBottomSheet(BuildContext ctx, OrderModel order) {
+    return StatefulBuilder(
+      builder: (context, setSheetState) {
+        final remSeconds = _getRemainingOfferSeconds(order);
+        final isProcessing = _processingOfferIds.contains(order.id);
+
+        double pickupKm = 1.6;
+        double dropKm = 0.74;
+
+        if (_currentPosition != null && order.restaurantLatitude != null && order.restaurantLongitude != null) {
+          final distM = Geolocator.distanceBetween(
+            _currentPosition!.latitude,
+            _currentPosition!.longitude,
+            order.restaurantLatitude!,
+            order.restaurantLongitude!,
+          );
+          pickupKm = (distM / 1000.0);
+        }
+
+        if (order.restaurantLatitude != null && order.restaurantLongitude != null &&
+            order.customerLatitude != null && order.customerLongitude != null) {
+          final distM = Geolocator.distanceBetween(
+            order.restaurantLatitude!,
+            order.restaurantLongitude!,
+            order.customerLatitude!,
+            order.customerLongitude!,
+          );
+          dropKm = (distM / 1000.0);
+        }
+
+        final int etaMins = (pickupKm / 0.4).ceil().clamp(2, 25);
+        final double estimatedEarnings = (order.totalAmount * 0.15 + 30).clamp(35.0, 250.0);
+
+        return Container(
+          margin: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(28),
+            boxShadow: const [
+              BoxShadow(
+                color: Colors.black26,
+                blurRadius: 16,
+                spreadRadius: 4,
+              ),
+            ],
+          ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                // Top "New order" Pill Badge
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: Colors.grey[100],
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(color: Colors.green[400]!, width: 1.5),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        'New order',
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                          color: Colors.grey[800],
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: Colors.red[100],
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Text(
+                          '${remSeconds}s',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                            color: Colors.red[800],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 16),
+
+                // Estimated earnings section
+                Text(
+                  'Estimated earnings',
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w500,
+                    color: Colors.grey[600],
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  '₹${estimatedEarnings.toStringAsFixed(0)}',
+                  style: const TextStyle(
+                    fontSize: 42,
+                    fontWeight: FontWeight.bold,
+                    color: Colors.black87,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'Pickup: ${pickupKm.toStringAsFixed(1)} kms  |  Drop: ${dropKm.toStringAsFixed(2)} kms',
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w500,
+                    color: Colors.grey[600],
+                  ),
+                ),
+                const SizedBox(height: 16),
+                const Divider(height: 1, color: Colors.black12),
+                const SizedBox(height: 16),
+
+                // PICK UP Badge & Restaurant Details
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: Colors.grey[700],
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                    child: const Text(
+                      'PICK UP',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold,
+                        color: Colors.white,
+                        letterSpacing: 0.8,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    order.restaurantName,
+                    style: const TextStyle(
+                      fontSize: 19,
+                      fontWeight: FontWeight.bold,
+                      color: Colors.black87,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 4),
+                if (order.restaurantAddress.isNotEmpty)
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      order.restaurantAddress,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 14,
+                        color: Colors.grey[600],
+                      ),
+                    ),
+                  ),
+                const SizedBox(height: 8),
+
+                Row(
+                  children: [
+                    Icon(Icons.access_time_rounded, size: 16, color: Colors.grey[600]),
+                    const SizedBox(width: 4),
+                    Text(
+                      'You are $etaMins mins away',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w500,
+                        color: Colors.grey[600],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 24),
+
+                // Accept order Button (Green capsule with dark circle & arrow icon)
+                GestureDetector(
+                  onTap: isProcessing
+                      ? null
+                      : () async {
+                          Navigator.pop(ctx);
+                          _handleAcceptOffer(order);
+                        },
+                  child: Container(
+                    height: 60,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF38B000),
+                      borderRadius: BorderRadius.circular(30),
+                    ),
+                    child: Row(
+                      children: [
+                        const SizedBox(width: 6),
+                        Container(
+                          width: 48,
+                          height: 48,
+                          decoration: const BoxDecoration(
+                            color: Color(0xFF2B4C3F),
+                            shape: BoxShape.circle,
+                          ),
+                          child: const Icon(
+                            Icons.arrow_forward_rounded,
+                            color: Colors.white,
+                            size: 26,
+                          ),
+                        ),
+                        Expanded(
+                          child: Center(
+                            child: isProcessing
+                                ? const SizedBox(
+                                    width: 24,
+                                    height: 24,
+                                    child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2.5),
+                                  )
+                                : const Text(
+                                    'Accept order',
+                                    style: TextStyle(
+                                      fontSize: 19,
+                                      fontWeight: FontWeight.bold,
+                                      color: Colors.white,
+                                    ),
+                                  ),
+                          ),
+                        ),
+                        const SizedBox(width: 54),
+                      ],
+                    ),
+                  ),
+                ),
+
+                const SizedBox(height: 10),
+                // Decline Button
+                TextButton(
+                  onPressed: isProcessing
+                      ? null
+                      : () {
+                          Navigator.pop(ctx);
+                          _handleDeclineOffer(order);
+                        },
+                  child: Text(
+                    'Decline offer',
+                    style: TextStyle(color: Colors.grey[600], fontSize: 13, fontWeight: FontWeight.w600),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
   }
 
   Future<void> _loadPartnerInfo() async {
@@ -288,7 +581,6 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
     _autoDeclinedIds.removeWhere((id) => !fetchedIds.contains(id));
     _offerReceivedTimeMap.removeWhere((id, _) => !fetchedIds.contains(id));
 
-    // Register newly discovered pending orders into _offerReceivedTimeMap
     for (final o in orders) {
       if (o.isPendingAcceptance && !_offerReceivedTimeMap.containsKey(o.id)) {
         _offerReceivedTimeMap[o.id] = DateTime.now();
@@ -299,6 +591,8 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
       _orders = orders;
       _isLoadingOrders = false;
     });
+
+    _checkAndShowNewOrderBottomSheet();
 
     final syncCandidates = orders
         .where((o) => !_autoDeclinedIds.contains(o.id) && !_processingOfferIds.contains(o.id))
