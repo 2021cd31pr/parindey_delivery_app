@@ -167,9 +167,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
   Future<void> _loadPartnerInfo() async {
     final prefs = await SharedPreferences.getInstance();
     if (mounted) {
-      setState(() {
-        _partnerName = prefs.getString('partner_name') ?? 'Rider';
-      });
+      _partnerName = prefs.getString('partner_name') ?? 'Rider';
     }
     final profile = await ApiService.getProfile(widget.phone);
     if (!mounted || profile == null) return;
@@ -250,12 +248,8 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
         desiredAccuracy: LocationAccuracy.high,
       );
 
-      if (mounted) {
-        setState(() {
-          _currentPosition = position;
-          _isGpsActive = true;
-        });
-      }
+      _currentPosition = position;
+      _isGpsActive = true;
 
       _syncLocation(position.latitude, position.longitude);
 
@@ -269,12 +263,6 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
           distanceFilter: 30,
           forceLocationManager: true,
           intervalDuration: const Duration(seconds: 45),
-          foregroundNotificationConfig: const ForegroundNotificationConfig(
-            notificationTitle: "Parindey Delivery Online 🛵",
-            notificationText: "Live location sync active for delivery assignments",
-            notificationIcon: AndroidResource(name: 'ic_launcher', defType: 'mipmap'),
-            enableWakeLock: true,
-          ),
         );
       } else {
         locationSettings = const LocationSettings(
@@ -283,28 +271,25 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
         );
       }
 
+      // Silent GPS stream listener (No setState to prevent continuous refreshes)
       _positionStreamSubscription = Geolocator.getPositionStream(
         locationSettings: locationSettings,
       ).listen((Position pos) {
-        if (_isAvailable && mounted) {
-          setState(() {
-            _currentPosition = pos;
-            _isGpsActive = true;
-          });
+        if (_isAvailable) {
+          _currentPosition = pos;
+          _isGpsActive = true;
           _syncLocation(pos.latitude, pos.longitude);
         }
       });
 
       _locationTimer = Timer.periodic(const Duration(seconds: 45), (timer) async {
-        if (_isAvailable && mounted) {
+        if (_isAvailable) {
           try {
             Position pos = await Geolocator.getCurrentPosition(
               desiredAccuracy: LocationAccuracy.high,
             );
-            if (mounted) {
-              setState(() => _currentPosition = pos);
-              _syncLocation(pos.latitude, pos.longitude);
-            }
+            _currentPosition = pos;
+            _syncLocation(pos.latitude, pos.longitude);
           } catch (_) {}
         }
       });
