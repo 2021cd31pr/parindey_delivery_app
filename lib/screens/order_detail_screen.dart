@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:qr_flutter/qr_flutter.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../models/models.dart';
 import '../services/api_service.dart';
@@ -28,6 +29,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
   bool _isUpdatingStatus = false;
   Timer? _offerCountdownTimer;
   bool _autoTimeoutTriggered = false;
+  StreamSubscription? _sseSubscription;
 
   @override
   void initState() {
@@ -39,13 +41,24 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
         _startOfferTimer();
       }
     }
-    _fetchDetail();
+    _fetchDetail(silent: _order != null);
+    _listenLiveUpdates();
   }
 
   @override
   void dispose() {
     _offerCountdownTimer?.cancel();
+    _sseSubscription?.cancel();
     super.dispose();
+  }
+
+  void _listenLiveUpdates() {
+    _sseSubscription?.cancel();
+    _sseSubscription = ApiService.connectNotificationSse(widget.phone).listen((event) {
+      if (mounted) {
+        _fetchDetail(silent: true);
+      }
+    });
   }
 
   void _startOfferTimer() {
@@ -80,8 +93,9 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
     _performStatusUpdate('REJECTED');
   }
 
-  Future<void> _fetchDetail() async {
-    if (_order == null) {
+  // Silent live data fetch without full-screen loading flickers
+  Future<void> _fetchDetail({bool silent = false}) async {
+    if (_order == null && !silent) {
       setState(() => _isLoading = true);
     }
 
@@ -156,11 +170,16 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
     }
   }
 
-  void _showPaymentQrDialog() {
+  void _showPaymentQrDialog() async {
     if (_order == null) return;
 
-    final String upiUri =
-        'upi://pay?pa=parindey@upi&pn=Parindey%20Delivery&am=${_order!.totalAmount.toStringAsFixed(2)}&tn=Order%20${_order!.orderNumber}&cu=INR';
+    final prefs = await SharedPreferences.getInstance();
+    String defaultUpi = prefs.getString('custom_merchant_upi') ??
+        (_order!.restaurantUpiId.isNotEmpty ? _order!.restaurantUpiId : 'parindeyfood@okicici');
+
+    final upiController = TextEditingController(text: defaultUpi);
+
+    if (!mounted) return;
 
     showModalBottomSheet(
       context: context,
@@ -168,98 +187,132 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
-      builder: (ctx) => Padding(
-        padding: const EdgeInsets.all(24.0),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 40,
-              height: 4,
-              decoration: BoxDecoration(
-                color: Colors.grey[300],
-                borderRadius: BorderRadius.circular(2),
-              ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (context, setModalState) {
+          final String currentUpi = upiController.text.trim().isNotEmpty ? upiController.text.trim() : 'parindeyfood@okicici';
+          final String cleanName = Uri.encodeComponent(_order!.restaurantName.isNotEmpty ? _order!.restaurantName : 'Parindey Food');
+          final String cleanNote = Uri.encodeComponent('Order ${_order!.orderNumber}');
+          final String amountStr = _order!.totalAmount.toStringAsFixed(2);
+
+          // Standard NPCI compliant UPI URL scheme
+          final String upiUri = 'upi://pay?pa=$currentUpi&pn=$cleanName&am=$amountStr&tn=$cleanNote&cu=INR';
+
+          return Padding(
+            padding: EdgeInsets.only(
+              bottom: MediaQuery.of(context).viewInsets.bottom + 20,
+              top: 20,
+              left: 20,
+              right: 20,
             ),
-            const SizedBox(height: 16),
-            const Row(
-              mainAxisAlignment: MainAxisAlignment.center,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(Icons.qr_code_2_rounded, color: Colors.deepOrange, size: 28),
-                SizedBox(width: 8),
+                Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: Colors.grey[300],
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                const Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(Icons.qr_code_2_rounded, color: Colors.deepOrange, size: 28),
+                    SizedBox(width: 8),
+                    Text(
+                      'Dynamic Payment QR Code',
+                      style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
                 Text(
-                  'Dynamic Payment QR Code',
-                  style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold),
+                  'Scan with Google Pay, PhonePe, Paytm, or BHIM',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: Colors.grey[600], fontSize: 13),
+                ),
+                const SizedBox(height: 16),
+
+                // Editable Payee UPI ID (VPA)
+                TextFormField(
+                  controller: upiController,
+                  decoration: InputDecoration(
+                    labelText: 'Payee Merchant UPI ID (VPA)',
+                    hintText: 'e.g. merchant@okicici or 9876543210@ybl',
+                    prefixIcon: const Icon(Icons.account_balance_wallet),
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                  ),
+                  onChanged: (val) async {
+                    setModalState(() {});
+                    await prefs.setString('custom_merchant_upi', val.trim());
+                  },
+                ),
+                const SizedBox(height: 16),
+
+                // Dynamic QR Code View
+                Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: Colors.grey[300]!),
+                    boxShadow: const [
+                      BoxShadow(
+                        color: Colors.black12,
+                        blurRadius: 10,
+                        spreadRadius: 2,
+                      ),
+                    ],
+                  ),
+                  child: QrImageView(
+                    data: upiUri,
+                    version: QrVersions.auto,
+                    size: 200.0,
+                    backgroundColor: Colors.white,
+                    errorStateBuilder: (c, e) => const Text('Could not generate QR Code'),
+                  ),
+                ),
+                const SizedBox(height: 16),
+
+                // Amount Badge
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                  decoration: BoxDecoration(
+                    color: Colors.deepOrange[50],
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Text('Amount to Collect:', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 15)),
+                      Text(
+                        '₹${_order!.totalAmount.toStringAsFixed(2)}',
+                        style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: Colors.deepOrange),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 16),
+
+                SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: Colors.deepOrange,
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    ),
+                    onPressed: () => Navigator.pop(ctx),
+                    child: const Text('Close QR Code', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 15)),
+                  ),
                 ),
               ],
             ),
-            const SizedBox(height: 6),
-            Text(
-              'Ask customer to scan with Google Pay, PhonePe, Paytm, or BHIM',
-              textAlign: TextAlign.center,
-              style: TextStyle(color: Colors.grey[600], fontSize: 13),
-            ),
-            const SizedBox(height: 20),
-
-            // Dynamic QR Code View
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: Colors.grey[300]!),
-                boxShadow: const [
-                  BoxShadow(
-                    color: Colors.black12,
-                    blurRadius: 10,
-                    spreadRadius: 2,
-                  ),
-                ],
-              ),
-              child: QrImageView(
-                data: upiUri,
-                version: QrVersions.auto,
-                size: 220.0,
-                backgroundColor: Colors.white,
-                errorStateBuilder: (c, e) => const Text('Could not generate QR Code'),
-              ),
-            ),
-            const SizedBox(height: 16),
-
-            // Amount Badge
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              decoration: BoxDecoration(
-                color: Colors.deepOrange[50],
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  const Text('Amount to Collect:', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 15)),
-                  Text(
-                    '₹${_order!.totalAmount.toStringAsFixed(2)}',
-                    style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: Colors.deepOrange),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 20),
-
-            SizedBox(
-              width: double.infinity,
-              child: ElevatedButton(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.deepOrange,
-                  padding: const EdgeInsets.symmetric(vertical: 14),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                ),
-                onPressed: () => Navigator.pop(ctx),
-                child: const Text('Close QR Code', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 15)),
-              ),
-            ),
-          ],
-        ),
+          );
+        },
       ),
     );
   }
@@ -429,7 +482,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                             }
                           });
 
-                          _fetchDetail();
+                          _fetchDetail(silent: true);
                         } else {
                           setModalState(() {
                             isSubmittingOtp = false;
@@ -503,7 +556,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
         }
       });
 
-      _fetchDetail();
+      _fetchDetail(silent: true);
     } else {
       final errorMsg = res['message'] ?? 'Failed to update order status';
       ScaffoldMessenger.of(context).showSnackBar(
@@ -550,7 +603,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
         actions: [
           IconButton(
             icon: const Icon(Icons.refresh),
-            onPressed: _fetchDetail,
+            onPressed: () => _fetchDetail(silent: false),
           ),
         ],
       ),
@@ -566,7 +619,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                       const Text('Could not load order details'),
                       const SizedBox(height: 12),
                       ElevatedButton(
-                        onPressed: _fetchDetail,
+                        onPressed: () => _fetchDetail(silent: false),
                         child: const Text('Retry'),
                       ),
                     ],
@@ -662,7 +715,6 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                               const SizedBox(height: 14),
                               Row(
                                 children: [
-                                  // Call Shop Button
                                   Expanded(
                                     child: OutlinedButton.icon(
                                       style: OutlinedButton.styleFrom(
@@ -676,7 +728,6 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                                     ),
                                   ),
                                   const SizedBox(width: 10),
-                                  // Navigate to Shop Button
                                   Expanded(
                                     child: ElevatedButton.icon(
                                       style: ElevatedButton.styleFrom(
@@ -742,7 +793,6 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                               const SizedBox(height: 14),
                               Row(
                                 children: [
-                                  // Call Customer Button
                                   Expanded(
                                     child: OutlinedButton.icon(
                                       style: OutlinedButton.styleFrom(
@@ -756,7 +806,6 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                                     ),
                                   ),
                                   const SizedBox(width: 10),
-                                  // Drop Route Navigation Button
                                   Expanded(
                                     child: ElevatedButton.icon(
                                       style: ElevatedButton.styleFrom(
@@ -864,7 +913,6 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                       const SizedBox(height: 24),
 
                       // Status Update Action Buttons
-                      // Urgent 30-Second Offer Banner & Actions when RIDER_ASSIGNED
                       if (_order!.isPendingAcceptance) ...[
                         Container(
                           padding: const EdgeInsets.all(16),
@@ -899,7 +947,6 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                               const SizedBox(height: 14),
                               Row(
                                 children: [
-                                  // Reject Button
                                   Expanded(
                                     child: OutlinedButton.icon(
                                       style: OutlinedButton.styleFrom(
@@ -913,7 +960,6 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                                     ),
                                   ),
                                   const SizedBox(width: 12),
-                                  // Accept Button
                                   Expanded(
                                     child: ElevatedButton.icon(
                                       style: ElevatedButton.styleFrom(
@@ -972,7 +1018,6 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                           const SizedBox(height: 12),
                         ],
 
-                        // Prominent "Mark as Delivered" Button (requires Customer 4-digit Delivery OTP)
                         ElevatedButton.icon(
                           style: ElevatedButton.styleFrom(
                             backgroundColor: Colors.green[700],

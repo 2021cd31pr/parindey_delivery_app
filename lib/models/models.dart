@@ -141,6 +141,7 @@ class OrderModel {
   final String restaurantPhone;
   final String restaurantAddress;
   final String restaurantImage;
+  final String restaurantUpiId;
   final double? restaurantLatitude;
   final double? restaurantLongitude;
   final String status;
@@ -164,6 +165,7 @@ class OrderModel {
     required this.restaurantPhone,
     required this.restaurantAddress,
     this.restaurantImage = '',
+    this.restaurantUpiId = '',
     this.restaurantLatitude,
     this.restaurantLongitude,
     required this.status,
@@ -188,15 +190,16 @@ class OrderModel {
   int get remainingOfferSeconds {
     if (_remainingOfferSecondsOverride >= 0) return _remainingOfferSecondsOverride;
     if (!isPendingAcceptance) return 0;
-    if (createdAt.isEmpty) return 30;
-    try {
-      final dt = DateTime.parse(createdAt);
-      final diff = DateTime.now().difference(dt).inSeconds;
-      final rem = 30 - diff;
-      return rem > 0 ? rem : 0;
-    } catch (_) {
-      return 30;
-    }
+    return 30;
+  }
+
+  int calculateRemainingSeconds(DateTime? receivedAt) {
+    if (!isPendingAcceptance) return 0;
+    if (_remainingOfferSecondsOverride >= 0) return _remainingOfferSecondsOverride;
+    if (receivedAt == null) return 30;
+    final elapsed = DateTime.now().difference(receivedAt).inSeconds;
+    final rem = 30 - elapsed;
+    return rem > 0 ? rem : 0;
   }
 
   static double? _parseCoord(dynamic value) {
@@ -289,6 +292,12 @@ class OrderModel {
         json['shop']?['image']?.toString() ??
         '';
 
+    String restUpi = json['restaurantUpiId']?.toString() ??
+        json['upiId']?.toString() ??
+        json['restaurant']?['upiId']?.toString() ??
+        json['shop']?['upiId']?.toString() ??
+        '';
+
     double? restLat = _parseCoord(json['restaurantLatitude']) ??
         _parseCoord(json['restaurantLat']) ??
         _parseCoord(json['shopLatitude']) ??
@@ -328,6 +337,7 @@ class OrderModel {
       restaurantPhone: restPhone,
       restaurantAddress: restAddress,
       restaurantImage: ApiService.resolveImageUrl(rawRestImg, width: 300),
+      restaurantUpiId: restUpi,
       restaurantLatitude: restLat,
       restaurantLongitude: restLng,
       status: json['status']?.toString() ?? json['orderStatus']?.toString() ?? 'PENDING',
@@ -352,6 +362,7 @@ class OrderModel {
       'restaurantPhone': restaurantPhone,
       'restaurantAddress': restaurantAddress,
       if (restaurantImage.isNotEmpty) 'restaurantImage': restaurantImage,
+      if (restaurantUpiId.isNotEmpty) 'restaurantUpiId': restaurantUpiId,
       'restaurantLatitude': restaurantLatitude,
       'restaurantLongitude': restaurantLongitude,
       'status': status,
