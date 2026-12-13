@@ -114,14 +114,9 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
       final pending = _pendingAcceptanceOrders;
       if (pending.isEmpty) return;
 
-      _checkAndShowNewOrderBottomSheet();
-
       for (final order in pending) {
         final rem = _getRemainingOfferSeconds(order);
         if (rem <= 0 && !_autoDeclinedIds.contains(order.id) && !_processingOfferIds.contains(order.id)) {
-          if (_activeBottomSheetOrderId == order.id && Navigator.canPop(context)) {
-            Navigator.pop(context);
-          }
           _handleDeclineOffer(order, isTimeout: true);
         }
       }
@@ -140,7 +135,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
     if (pending.isEmpty) return;
 
     final order = pending.first;
-    if (_activeBottomSheetOrderId == order.id) return;
+    if (_getRemainingOfferSeconds(order) <= 0) return;
 
     _activeBottomSheetOrderId = order.id;
 
@@ -156,10 +151,8 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
         onAccept: (ord) => _handleAcceptOffer(ord),
         onDecline: (ord) => _handleDeclineOffer(ord),
       ),
-    ).then((_) {
-      if (_activeBottomSheetOrderId == order.id) {
-        _activeBottomSheetOrderId = null;
-      }
+    ).whenComplete(() {
+      _activeBottomSheetOrderId = null;
     });
   }
 
