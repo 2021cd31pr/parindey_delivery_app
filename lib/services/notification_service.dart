@@ -114,6 +114,22 @@ class NotificationService {
     } catch (_) {}
   }
 
+  static Future<void> startSiren({
+    required String orderId,
+    String? title,
+    String? body,
+    int? offerExpiresAtEpochMs,
+  }) async {
+    try {
+      await _alarmChannel.invokeMethod('startSiren', {
+        'orderId': orderId,
+        'title': title,
+        'body': body,
+        'offerExpiresAtEpochMs': offerExpiresAtEpochMs ?? (DateTime.now().millisecondsSinceEpoch + 30000),
+      });
+    } catch (_) {}
+  }
+
   static Future<void> syncPendingOffers(List<OrderModel> orders) async {
     try {
       final ids = orders.map((o) => o.id).toList();

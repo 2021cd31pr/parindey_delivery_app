@@ -152,9 +152,18 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
     if (pending.isEmpty) return;
 
     final order = pending.first;
-    if (_getRemainingOfferSeconds(order) <= 0) return;
+    final remSec = _getRemainingOfferSeconds(order);
+    if (remSec <= 0) return;
 
     _activeBottomSheetOrderId = order.id;
+
+    // Trigger Native Siren Alarm & High-Priority Sound Notification
+    NotificationService.startSiren(
+      orderId: order.id,
+      title: 'New Delivery Task Assigned! 🛵',
+      body: 'Tap to view order details and accept or decline.',
+      offerExpiresAtEpochMs: DateTime.now().millisecondsSinceEpoch + (remSec * 1000),
+    );
 
     showModalBottomSheet(
       context: context,
@@ -170,6 +179,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
       ),
     ).whenComplete(() {
       _activeBottomSheetOrderId = null;
+      NotificationService.resolveOffer(order.id);
     });
   }
 
@@ -368,7 +378,6 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
         }
       }
     } else if (_orders.isNotEmpty) {
-      // Retain last successful data on network error
       setState(() => _isLoadingOrders = false);
     }
   }
