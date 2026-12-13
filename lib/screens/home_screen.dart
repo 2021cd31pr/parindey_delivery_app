@@ -33,6 +33,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
   int _riderRatingCount = 0;
   String _cityName = 'Indore';
   DateTime? _lastFetchTime;
+  DateTime? _lastGpsSyncTime;
 
   // 30-second DB-Synced Offer Countdown State
   Timer? _offerCountdownTimer;
@@ -53,7 +54,6 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
   // GPS & Background Tracking State
   Position? _currentPosition;
   bool _isGpsActive = false;
-  Timer? _locationTimer;
   StreamSubscription<Position>? _positionStreamSubscription;
 
   @override
@@ -94,7 +94,6 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _tabController.dispose();
-    _locationTimer?.cancel();
     _positionStreamSubscription?.cancel();
     _offerCountdownTimer?.cancel();
     _fallbackRefreshTimer?.cancel();
@@ -275,7 +274,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
       }
 
       Position position = await Geolocator.getCurrentPosition(
-        desiredAccuracy: LocationAccuracy.high,
+        desiredAccuracy: LocationAccuracy.medium,
       );
 
       _currentPosition = position;
@@ -283,24 +282,23 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
 
       _syncLocation(position.latitude, position.longitude);
 
-      _locationTimer?.cancel();
       _positionStreamSubscription?.cancel();
 
       late LocationSettings locationSettings;
       if (defaultTargetPlatform == TargetPlatform.android) {
         locationSettings = AndroidSettings(
-          accuracy: LocationAccuracy.high,
-          distanceFilter: 30,
-          forceLocationManager: true,
-          intervalDuration: const Duration(seconds: 45),
+          accuracy: LocationAccuracy.medium,
+          distanceFilter: 50,
+          intervalDuration: const Duration(seconds: 30),
         );
       } else {
         locationSettings = const LocationSettings(
-          accuracy: LocationAccuracy.high,
-          distanceFilter: 30,
+          accuracy: LocationAccuracy.medium,
+          distanceFilter: 50,
         );
       }
 
+      // Energy-efficient FusedLocationProvider stream listener
       _positionStreamSubscription = Geolocator.getPositionStream(
         locationSettings: locationSettings,
       ).listen((Position pos) {
@@ -310,22 +308,15 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
           _syncLocation(pos.latitude, pos.longitude);
         }
       });
-
-      _locationTimer = Timer.periodic(const Duration(seconds: 45), (timer) async {
-        if (_isAvailable) {
-          try {
-            Position pos = await Geolocator.getCurrentPosition(
-              desiredAccuracy: LocationAccuracy.high,
-            );
-            _currentPosition = pos;
-            _syncLocation(pos.latitude, pos.longitude);
-          } catch (_) {}
-        }
-      });
     } catch (_) {}
   }
 
   Future<void> _syncLocation(double lat, double lng) async {
+    final now = DateTime.now();
+    if (_lastGpsSyncTime != null && now.difference(_lastGpsSyncTime!).inSeconds < 25) {
+      return; // Throttle HTTP GPS updates to 25s intervals to conserve battery and CPU
+    }
+    _lastGpsSyncTime = now;
     await ApiService.updateLocation(widget.phone, lat, lng);
   }
 
@@ -466,7 +457,6 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
         _initGpsTracking();
       } else {
         _positionStreamSubscription?.cancel();
-        _locationTimer?.cancel();
         setState(() => _isGpsActive = false);
       }
 
@@ -658,25 +648,6 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
       final s = o.status.toUpperCase();
       return s == 'DELIVERED' || s == 'COMPLETED';
     }).toList();
-  }
-
-  Color _getStatusColor(String status) {
-    switch (status.toUpperCase()) {
-      case 'OUT_FOR_DELIVERY':
-      case 'OUT_FOR_PICKUP':
-        return Colors.green[800]!;
-      case 'DELIVERED':
-      case 'COMPLETED':
-        return Colors.green[700]!;
-      case 'ASSIGNED':
-      case 'ACCEPTED':
-        return Colors.blue[700]!;
-      case 'CANCELLED':
-      case 'REJECTED':
-        return Colors.red[700]!;
-      default:
-        return const Color(0xFF0F5128);
-    }
   }
 
   @override
