@@ -384,6 +384,55 @@ class ApiService {
     }
   }
 
+  // 5. Doorstep Razorpay UPI Payment Collection
+
+  // POST /api/v1/payments/razorpay/doorstep/{orderId}
+  static Future<Map<String, dynamic>> createDoorstepRazorpayQr(String orderId, {String? otp}) async {
+    final url = Uri.parse('$baseUrl/api/v1/payments/razorpay/doorstep/$orderId');
+    try {
+      final headers = await _getHeaders();
+      final body = jsonEncode({
+        if (otp != null && otp.isNotEmpty) 'otp': otp,
+        if (otp != null && otp.isNotEmpty) 'deliveryOtp': otp,
+      });
+      final response = await http.post(url, headers: headers, body: body).timeout(timeoutDuration);
+      final data = jsonDecode(response.body);
+      final isSuccess = response.statusCode >= 200 && response.statusCode < 300;
+
+      if (data is Map<String, dynamic>) {
+        return {
+          ...data,
+          'success': isSuccess,
+          if (!isSuccess) 'message': data['message'] ?? data['error'] ?? 'Could not generate Razorpay QR',
+        };
+      }
+      return {'success': isSuccess, 'data': data};
+    } catch (e) {
+      return {'success': false, 'message': 'Network error generating Razorpay QR: $e'};
+    }
+  }
+
+  // POST /api/v1/payments/razorpay/doorstep/{orderId}/refresh
+  static Future<Map<String, dynamic>> refreshDoorstepRazorpayQr(String orderId) async {
+    final url = Uri.parse('$baseUrl/api/v1/payments/razorpay/doorstep/$orderId/refresh');
+    try {
+      final headers = await _getHeaders();
+      final response = await http.post(url, headers: headers).timeout(timeoutDuration);
+      final data = jsonDecode(response.body);
+      final isSuccess = response.statusCode >= 200 && response.statusCode < 300;
+
+      if (data is Map<String, dynamic>) {
+        return {
+          ...data,
+          'success': isSuccess,
+        };
+      }
+      return {'success': isSuccess, 'data': data};
+    } catch (e) {
+      return {'success': false, 'message': 'Network error refreshing QR: $e'};
+    }
+  }
+
   // POST /api/v1/delivery/orders/{orderId}/verify-delivery-otp
   static Future<Map<String, dynamic>> verifyDeliveryOtp(String orderId, String otp) async {
     final url = Uri.parse('$baseUrl/api/v1/delivery/orders/$orderId/verify-delivery-otp');
@@ -425,7 +474,7 @@ class ApiService {
     String orderId,
     String status, {
     String? otp,
-    bool paymentCollected = false,
+    bool? paymentCollected,
   }) async {
     if (orderId.isEmpty) {
       return {'success': false, 'message': 'Invalid Order ID'};
@@ -436,7 +485,7 @@ class ApiService {
 
     final Map<String, dynamic> payload = {
       'status': status,
-      if (paymentCollected) 'paymentCollected': true,
+      if (paymentCollected != null) 'paymentCollected': paymentCollected,
       if (otp != null && otp.trim().isNotEmpty) ...{
         'otp': otp.trim(),
         'deliveryOtp': otp.trim(),
@@ -468,7 +517,7 @@ class ApiService {
     }
   }
 
-  // 5. In-App Notifications & Managed Single-Stream SSE Connection
+  // 6. In-App Notifications & Managed Single-Stream SSE Connection
 
   // GET /api/v1/notifications?recipientType=DELIVERY_PARTNER&recipientId=<phone>
   static Future<List<Map<String, dynamic>>> getNotifications(String phone) async {
@@ -637,7 +686,7 @@ class ApiService {
     _sseController = null;
   }
 
-  // 6. Rider Earnings / Payout Summary
+  // 7. Rider Earnings / Payout Summary
 
   // GET /api/v1/admin/accounting/riders/by-phone?phone=<riderPhone>
   static Future<Map<String, dynamic>?> getRiderEarningsByPhone(String phone) async {
@@ -664,7 +713,7 @@ class ApiService {
     }
   }
 
-  // 7. Cities
+  // 8. Cities
 
   // GET /api/cities
   static Future<List<CityModel>> getCities() async {

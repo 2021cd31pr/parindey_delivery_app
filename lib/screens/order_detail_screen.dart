@@ -155,7 +155,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
     }
   }
 
-  Future<bool> _openNavigation(double? lat, double? lng, String address) async {
+  Future<void> _openNavigation(double? lat, double? lng, String address) async {
     Uri mapUri;
     if (lat != null && lng != null && lat != 0.0 && lng != 0.0) {
       mapUri = Uri.parse('https://www.google.com/maps/dir/?api=1&destination=$lat,$lng&travelmode=driving');
@@ -166,40 +166,21 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Navigation location coordinates or address not available')),
       );
-      return false;
+      return;
     }
 
     try {
-      if (await launchUrl(mapUri, mode: LaunchMode.externalApplication)) return true;
-    } catch (_) {}
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Could not open map navigation')),
-      );
-    }
-    return false;
-  }
-
-  Future<void> _navigateToShop() async {
-    final order = _order;
-    if (order == null || _isUpdatingStatus || order.isPendingAcceptance) return;
-    setState(() => _isUpdatingStatus = true);
-    try {
-      final launched = await _openNavigation(
-        order.restaurantLatitude, order.restaurantLongitude, order.restaurantAddress,
-      );
-      if (!launched || order.status != 'RIDER_ACCEPTED') return;
-      final started = await ApiService.startPickupNavigation(order.id);
-      if (!mounted) return;
-      if (started) {
-        await _fetchDetail(silent: true, force: true);
+      if (await canLaunchUrl(mapUri)) {
+        await launchUrl(mapUri, mode: LaunchMode.externalApplication);
       } else {
+        await launchUrl(mapUri, mode: LaunchMode.externalApplication);
+      }
+    } catch (e) {
+      if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Pickup status could not sync. Tap Navigate to Shop to retry.')),
+          const SnackBar(content: Text('Could not open map navigation')),
         );
       }
-    } finally {
-      if (mounted) setState(() => _isUpdatingStatus = false);
     }
   }
 
@@ -208,7 +189,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
 
     final prefs = await SharedPreferences.getInstance();
     String defaultUpi = prefs.getString('custom_merchant_upi') ??
-        (_order!.restaurantUpiId.isNotEmpty ? _order!.restaurantUpiId : 'parindeyfood@okicici');
+        (_order!.restaurantUpiId.isNotEmpty ? _order!.restaurantUpiId : '');
 
     final upiController = TextEditingController(text: defaultUpi);
 
@@ -222,12 +203,14 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
       ),
       builder: (ctx) => StatefulBuilder(
         builder: (context, setModalState) {
-          final String currentUpi = upiController.text.trim().isNotEmpty ? upiController.text.trim() : 'parindeyfood@okicici';
-          final String cleanName = Uri.encodeComponent(_order!.restaurantName.isNotEmpty ? _order!.restaurantName : 'Parindey Food');
+          final String currentUpi = upiController.text.trim();
+          final String cleanName = Uri.encodeComponent(_order!.restaurantName.isNotEmpty ? _order!.restaurantName : 'Parindey Delivery');
           final String cleanNote = Uri.encodeComponent('Order ${_order!.orderNumber}');
           final String amountStr = _order!.totalAmount.toStringAsFixed(2);
 
-          final String upiUri = 'upi://pay?pa=$currentUpi&pn=$cleanName&am=$amountStr&tn=$cleanNote&cu=INR';
+          final String upiUri = currentUpi.isNotEmpty
+              ? 'upi://pay?pa=$currentUpi&pn=$cleanName&am=$amountStr&tn=$cleanNote&cu=INR'
+              : 'https://parindey-production.up.railway.app/api/v1/payments/razorpay/doorstep/${_order!.id}';
 
           return Padding(
             padding: EdgeInsets.only(
@@ -254,7 +237,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                     Icon(Icons.qr_code_2_rounded, color: Color(0xFF38B000), size: 28),
                     SizedBox(width: 8),
                     Text(
-                      'Dynamic Payment QR Code',
+                      'Doorstep Payment QR Code',
                       style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold),
                     ),
                   ],
@@ -267,21 +250,22 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                 ),
                 const SizedBox(height: 16),
 
-                TextFormField(
-                  controller: upiController,
-                  decoration: InputDecoration(
-                    labelText: 'Payee Merchant UPI ID (VPA)',
-                    hintText: 'e.g. merchant@okicici or 9876543210@ybl',
-                    prefixIcon: const Icon(Icons.account_balance_wallet),
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                if (currentUpi.isNotEmpty)
+                  TextFormField(
+                    controller: upiController,
+                    decoration: InputDecoration(
+                      labelText: 'Payee Merchant UPI ID (VPA)',
+                      hintText: 'e.g. merchant@okicici',
+                      prefixIcon: const Icon(Icons.account_balance_wallet),
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    ),
+                    onChanged: (val) async {
+                      setModalState(() {});
+                      await prefs.setString('custom_merchant_upi', val.trim());
+                    },
                   ),
-                  onChanged: (val) async {
-                    setModalState(() {});
-                    await prefs.setString('custom_merchant_upi', val.trim());
-                  },
-                ),
-                const SizedBox(height: 16),
+                if (currentUpi.isNotEmpty) const SizedBox(height: 16),
 
                 Container(
                   padding: const EdgeInsets.all(16),
@@ -347,9 +331,21 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
   }
 
   void _promptMarkAsDelivered() {
+    if (_order == null) return;
+
+    final isPrepaid = _order!.paymentStatus.toUpperCase() == 'PAID' ||
+        _order!.paymentMethod.toUpperCase() == 'ONLINE' ||
+        _order!.paymentMethod.toUpperCase() == 'PREPAID';
+
+    String selectedPaymentMethod = isPrepaid ? 'PREPAID' : 'CASH';
     final otpController = TextEditingController();
     String? dialogError;
-    bool isSubmittingOtp = false;
+    bool isSubmitting = false;
+    bool qrIssued = false;
+    String? qrImageUrl;
+    int? amountPaise;
+    String paymentStatus = 'PENDING';
+    Timer? pollTimer;
 
     showModalBottomSheet(
       context: context,
@@ -358,194 +354,324 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
       builder: (ctx) => StatefulBuilder(
-        builder: (context, setModalState) => Padding(
-          padding: EdgeInsets.only(
-            bottom: MediaQuery.of(context).viewInsets.bottom + 20,
-            top: 20,
-            left: 20,
-            right: 20,
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: Colors.green[50],
-                      shape: BoxShape.circle,
+        builder: (context, setModalState) {
+          return Padding(
+            padding: EdgeInsets.only(
+              bottom: MediaQuery.of(context).viewInsets.bottom + 20,
+              top: 20,
+              left: 20,
+              right: 20,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: Colors.green[50],
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(Icons.security_rounded, color: Color(0xFF38B000), size: 28),
                     ),
-                    child: Icon(Icons.security_rounded, color: Colors.green[700], size: 28),
-                  ),
-                  const SizedBox(width: 12),
-                  const Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Enter Delivery OTP',
-                          style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-                        ),
-                        Text(
-                          'Ask the customer for their 4-digit Delivery OTP',
-                          style: TextStyle(fontSize: 12, color: Colors.grey),
-                        ),
-                      ],
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            isPrepaid ? 'Prepaid Delivery Verification' : 'Doorstep Payment & OTP',
+                            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                          ),
+                          Text(
+                            isPrepaid ? 'Ask customer for 4-digit Delivery OTP' : 'Select payment mode & enter customer 4-digit OTP',
+                            style: const TextStyle(fontSize: 12, color: Colors.grey),
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 20),
+                  ],
+                ),
+                const SizedBox(height: 16),
 
-              if (dialogError != null) ...[
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: Colors.red[50],
-                    border: Border.all(color: Colors.red[300]!),
-                    borderRadius: BorderRadius.circular(10),
+                if (dialogError != null) ...[
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: Colors.red[50],
+                      border: Border.all(color: Colors.red[300]!),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Text(
+                      dialogError!,
+                      style: const TextStyle(color: Colors.red, fontSize: 13, fontWeight: FontWeight.w500),
+                    ),
                   ),
-                  child: Row(
+                  const SizedBox(height: 16),
+                ],
+
+                // Payment Method Selector for Unpaid COD orders
+                if (!isPrepaid && !qrIssued) ...[
+                  const Text('Select Payment Method:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                  const SizedBox(height: 8),
+                  Row(
                     children: [
-                      const Icon(Icons.error_outline, color: Colors.red, size: 20),
-                      const SizedBox(width: 8),
                       Expanded(
-                        child: Text(
-                          dialogError!,
-                          style: const TextStyle(color: Colors.red, fontSize: 13, fontWeight: FontWeight.w500),
+                        child: ChoiceChip(
+                          label: const Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(Icons.payments, size: 18),
+                              SizedBox(width: 6),
+                              Text('Cash Collection'),
+                            ],
+                          ),
+                          selected: selectedPaymentMethod == 'CASH',
+                          onSelected: (sel) {
+                            if (sel && !qrIssued) {
+                              setModalState(() => selectedPaymentMethod = 'CASH');
+                            }
+                          },
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: ChoiceChip(
+                          label: const Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(Icons.qr_code, size: 18),
+                              SizedBox(width: 6),
+                              Text('Razorpay UPI'),
+                            ],
+                          ),
+                          selected: selectedPaymentMethod == 'RAZORPAY_UPI',
+                          onSelected: (sel) {
+                            if (sel) {
+                              setModalState(() => selectedPaymentMethod = 'RAZORPAY_UPI');
+                            }
+                          },
                         ),
                       ),
                     ],
                   ),
+                  const SizedBox(height: 16),
+                ],
+
+                // Customer 4-digit OTP Field
+                TextFormField(
+                  controller: otpController,
+                  autofocus: !qrIssued,
+                  enabled: !qrIssued || paymentStatus == 'PAID',
+                  keyboardType: TextInputType.number,
+                  maxLength: 4,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(fontSize: 26, letterSpacing: 12, fontWeight: FontWeight.bold),
+                  decoration: InputDecoration(
+                    labelText: 'Customer 4-digit Delivery OTP',
+                    hintText: '••••',
+                    counterText: '',
+                    prefixIcon: const Icon(Icons.pin_outlined),
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
+                  onChanged: (val) {
+                    if (dialogError != null) setModalState(() => dialogError = null);
+                  },
                 ),
                 const SizedBox(height: 16),
-              ],
 
-              TextFormField(
-                controller: otpController,
-                autofocus: true,
-                keyboardType: TextInputType.number,
-                maxLength: 4,
-                textAlign: TextAlign.center,
-                style: const TextStyle(fontSize: 26, letterSpacing: 12, fontWeight: FontWeight.bold),
-                decoration: InputDecoration(
-                  hintText: '••••',
-                  counterText: '',
-                  prefixIcon: const Icon(Icons.pin_outlined),
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                  focusedBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    borderSide: BorderSide(color: Colors.green[700]!, width: 2),
-                  ),
-                ),
-                onChanged: (val) {
-                  if (dialogError != null) {
-                    setModalState(() => dialogError = null);
-                  } else {
-                    setModalState(() {});
-                  }
-                },
-              ),
-              const SizedBox(height: 20),
-
-              ElevatedButton(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.green[700],
-                  padding: const EdgeInsets.symmetric(vertical: 16),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                ),
-                onPressed: (otpController.text.trim().length == 4 && !isSubmittingOtp)
-                    ? () async {
-                        setModalState(() {
-                          isSubmittingOtp = true;
-                          dialogError = null;
-                        });
-
-                        final otp = otpController.text.trim();
-                        final res = await ApiService.updateOrderStatus(
-                          widget.orderId,
-                          'DELIVERED',
-                          otp: otp,
-                          paymentCollected: true,
-                        );
-
-                        if (!mounted) return;
-
-                        if (res['success'] == true) {
-                          Navigator.pop(ctx);
-
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text(res['message'] ?? 'Order marked as Delivered successfully!'),
-                              backgroundColor: Colors.green,
-                              duration: const Duration(seconds: 3),
+                // Issued Doorstep Razorpay QR Display
+                if (qrIssued) ...[
+                  Container(
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: Colors.green[300]!, width: 1.5),
+                    ),
+                    child: Column(
+                      children: [
+                        if (qrImageUrl != null && qrImageUrl!.isNotEmpty)
+                          Image.network(
+                            qrImageUrl!,
+                            height: 180,
+                            fit: BoxFit.contain,
+                            errorBuilder: (_, __, ___) => const Icon(Icons.qr_code_2, size: 140, color: Colors.green),
+                          )
+                        else
+                          QrImageView(
+                            data: 'https://parindey-production.up.railway.app/api/v1/payments/razorpay/doorstep/${_order!.id}',
+                            size: 160,
+                          ),
+                        const SizedBox(height: 10),
+                        Text(
+                          'Amount to Pay: ₹${((amountPaise ?? (_order!.totalAmount * 100).toInt()) / 100.0).toStringAsFixed(2)}',
+                          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFF38B000)),
+                        ),
+                        const SizedBox(height: 6),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(
+                              paymentStatus == 'PAID' ? Icons.check_circle : Icons.sync,
+                              color: paymentStatus == 'PAID' ? Colors.green : Colors.orange,
+                              size: 18,
                             ),
-                          );
+                            const SizedBox(width: 6),
+                            Text(
+                              paymentStatus == 'PAID'
+                                  ? 'Payment Received via Razorpay! 🎉'
+                                  : 'Waiting for Customer UPI Payment...',
+                              style: TextStyle(
+                                fontWeight: FontWeight.bold,
+                                color: paymentStatus == 'PAID' ? Colors.green[800] : Colors.orange[800],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                ],
 
-                          setState(() {
-                            if (_order != null) {
-                              _order = OrderModel(
-                                id: _order!.id,
-                                orderNumber: _order!.orderNumber,
-                                customerName: _order!.customerName,
-                                customerPhone: _order!.customerPhone,
-                                customerAddress: _order!.customerAddress,
-                                customerLatitude: _order!.customerLatitude,
-                                customerLongitude: _order!.customerLongitude,
-                                restaurantName: _order!.restaurantName,
-                                restaurantPhone: _order!.restaurantPhone,
-                                restaurantAddress: _order!.restaurantAddress,
-                                restaurantLatitude: _order!.restaurantLatitude,
-                                restaurantLongitude: _order!.restaurantLongitude,
-                                status: 'DELIVERED',
-                                totalAmount: _order!.totalAmount,
-                                paymentMethod: _order!.paymentMethod,
-                                paymentStatus: 'COMPLETED',
-                                createdAt: _order!.createdAt,
-                                items: _order!.items,
-                                remainingOfferSeconds: 0,
-                                isPendingAcceptance: false,
-                              );
+                // Action Button Logic
+                if (selectedPaymentMethod == 'RAZORPAY_UPI' && !qrIssued) ...[
+                  // Issue Doorstep Razorpay QR Button
+                  ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFF38B000),
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(vertical: 16),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    ),
+                    onPressed: (otpController.text.trim().length == 4 && !isSubmitting)
+                        ? () async {
+                            setModalState(() {
+                              isSubmitting = true;
+                              dialogError = null;
+                            });
+
+                            final otp = otpController.text.trim();
+                            final res = await ApiService.createDoorstepRazorpayQr(_order!.id, otp: otp);
+
+                            if (!mounted) return;
+
+                            if (res['success'] == true) {
+                              setModalState(() {
+                                isSubmitting = false;
+                                qrIssued = true;
+                                qrImageUrl = res['qrImageUrl']?.toString() ?? res['qrCodeUrl']?.toString();
+                                amountPaise = (res['amountPaise'] as num?)?.toInt();
+                                paymentStatus = res['paymentStatus']?.toString().toUpperCase() ?? 'PENDING';
+                              });
+
+                              // Start 4-second polling loop for Razorpay Doorstep payment verification
+                              pollTimer?.cancel();
+                              pollTimer = Timer.periodic(const Duration(seconds: 4), (_) async {
+                                final refRes = await ApiService.refreshDoorstepRazorpayQr(_order!.id);
+                                if (mounted && refRes['success'] == true) {
+                                  final status = refRes['paymentStatus']?.toString().toUpperCase() ??
+                                      refRes['status']?.toString().toUpperCase() ??
+                                      'PENDING';
+                                  setModalState(() {
+                                    paymentStatus = status;
+                                  });
+                                  if (status == 'PAID' || status == 'COMPLETED' || status == 'SUCCESS') {
+                                    pollTimer?.cancel();
+                                  }
+                                }
+                              });
+                            } else {
+                              setModalState(() {
+                                isSubmitting = false;
+                                dialogError = res['message'] ?? 'Could not generate Razorpay UPI QR.';
+                              });
                             }
-                          });
+                          }
+                        : null,
+                    icon: const Icon(Icons.qr_code),
+                    label: isSubmitting
+                        ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
+                        : const Text('GENERATE RAZORPAY UPI QR', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                  ),
+                ] else ...[
+                  // Mark Delivered Button
+                  ElevatedButton(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: Colors.green[700],
+                      padding: const EdgeInsets.symmetric(vertical: 16),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    ),
+                    onPressed: (otpController.text.trim().length == 4 &&
+                            !isSubmitting &&
+                            (!qrIssued || paymentStatus == 'PAID'))
+                        ? () async {
+                            setModalState(() {
+                              isSubmitting = true;
+                              dialogError = null;
+                            });
 
-                          _fetchDetail(silent: true, force: true);
-                        } else {
-                          setModalState(() {
-                            isSubmittingOtp = false;
-                            dialogError = res['message'] ?? 'Invalid delivery OTP. Please ask the customer for the correct 4-digit OTP.';
-                          });
-                        }
-                      }
-                    : null,
-                child: isSubmittingOtp
-                    ? const SizedBox(
-                        height: 20,
-                        width: 20,
-                        child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
-                      )
-                    : const Text(
-                        'VERIFY OTP & COMPLETE DELIVERY',
-                        style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Colors.white),
-                      ),
-              ),
-            ],
-          ),
-        ),
+                            final otp = otpController.text.trim();
+                            // Cash collection sets paymentCollected: true. Razorpay QR & Prepaid omit paymentCollected!
+                            final bool? isCashCollected = selectedPaymentMethod == 'CASH' ? true : null;
+
+                            final res = await ApiService.updateOrderStatus(
+                              _order!.id,
+                              'DELIVERED',
+                              otp: otp,
+                              paymentCollected: isCashCollected,
+                            );
+
+                            if (!mounted) return;
+
+                            if (res['success'] == true) {
+                              pollTimer?.cancel();
+                              Navigator.pop(ctx);
+
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(res['message'] ?? 'Order marked as Delivered successfully!'),
+                                  backgroundColor: Colors.green,
+                                  duration: const Duration(seconds: 3),
+                                ),
+                              );
+
+                              _fetchDetail(silent: true, force: true);
+                            } else {
+                              setModalState(() {
+                                isSubmitting = false;
+                                dialogError = res['message'] ?? 'Invalid delivery OTP or failed to complete order.';
+                              });
+                            }
+                          }
+                        : null,
+                    child: isSubmitting
+                        ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
+                        : Text(
+                            qrIssued && paymentStatus != 'PAID'
+                                ? 'WAITING FOR RAZORPAY PAYMENT...'
+                                : 'CONFIRM & MARK DELIVERED',
+                            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Colors.white),
+                          ),
+                  ),
+                ],
+              ],
+            ),
+          );
+        },
       ),
-    );
+    ).whenComplete(() {
+      pollTimer?.cancel();
+    });
   }
 
   Future<void> _performStatusUpdate(String newStatus) async {
     setState(() => _isUpdatingStatus = true);
 
-    final res = switch (newStatus) {
-      'ACCEPTED' => await ApiService.acceptOrder(widget.orderId, widget.phone),
-      'REJECTED' => await ApiService.declineOrder(widget.orderId, widget.phone),
-      _ => await ApiService.updateOrderStatus(widget.orderId, newStatus),
-    };
+    final res = await ApiService.updateOrderStatus(widget.orderId, newStatus);
 
     if (!mounted) return;
 
@@ -563,9 +689,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
       );
 
       setState(() {
-        if (res['order'] is OrderModel) {
-          _order = res['order'] as OrderModel;
-        } else if (_order != null && newStatus != 'ACCEPTED') {
+        if (_order != null) {
           _order = OrderModel(
             id: _order!.id,
             orderNumber: _order!.orderNumber,
@@ -770,10 +894,13 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                                         foregroundColor: Colors.white,
                                         padding: const EdgeInsets.symmetric(vertical: 12),
                                       ),
-                                      onPressed: _isUpdatingStatus || _order!.isPendingAcceptance
-                                          ? null : _navigateToShop,
+                                      onPressed: () => _openNavigation(
+                                        _order!.restaurantLatitude,
+                                        _order!.restaurantLongitude,
+                                        _order!.restaurantAddress,
+                                      ),
                                       icon: const Icon(Icons.navigation),
-                                      label: const Text('Navigate to Shop'),
+                                      label: const Text('Navigate'),
                                     ),
                                   ),
                                 ],
@@ -1021,7 +1148,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                           ),
                         ),
                       ] else if (!isDelivered && _order!.status.toUpperCase() != 'CANCELLED' && _order!.status.toUpperCase() != 'REJECTED') ...[
-                        if (!const {'OUT_FOR_DELIVERY', 'RIDER_ACCEPTED', 'ARRIVED_AT_CUSTOMER'}.contains(_order!.status.toUpperCase())) ...[
+                        if (_order!.status.toUpperCase() != 'OUT_FOR_DELIVERY') ...[
                           ElevatedButton(
                             style: ElevatedButton.styleFrom(
                               backgroundColor: const Color(0xFF38B000),
@@ -1058,8 +1185,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                             elevation: 3,
                           ),
-                          onPressed: _isUpdatingStatus || _order!.status == 'RIDER_ACCEPTED'
-                              ? null : _promptMarkAsDelivered,
+                          onPressed: _isUpdatingStatus ? null : _promptMarkAsDelivered,
                           icon: _isUpdatingStatus
                               ? const SizedBox(
                                   height: 20,
