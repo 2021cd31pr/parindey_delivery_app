@@ -8,6 +8,7 @@ class RiderAlarmFcmReceiver : BroadcastReceiver() {
 
     companion object {
         private val RESOLUTION_STATUSES = setOf(
+            "RIDER_ACCEPTED",
             "OUT_FOR_PICKUP",
             "REACHED_RESTAURANT",
             "OUT_FOR_DELIVERY",

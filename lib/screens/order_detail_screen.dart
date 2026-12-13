@@ -155,7 +155,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
     }
   }
 
-  Future<void> _openNavigation(double? lat, double? lng, String address) async {
+  Future<bool> _openNavigation(double? lat, double? lng, String address) async {
     Uri mapUri;
     if (lat != null && lng != null && lat != 0.0 && lng != 0.0) {
       mapUri = Uri.parse('https://www.google.com/maps/dir/?api=1&destination=$lat,$lng&travelmode=driving');
@@ -166,21 +166,40 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Navigation location coordinates or address not available')),
       );
-      return;
+      return false;
     }
 
     try {
-      if (await canLaunchUrl(mapUri)) {
-        await launchUrl(mapUri, mode: LaunchMode.externalApplication);
+      if (await launchUrl(mapUri, mode: LaunchMode.externalApplication)) return true;
+    } catch (_) {}
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not open map navigation')),
+      );
+    }
+    return false;
+  }
+
+  Future<void> _navigateToShop() async {
+    final order = _order;
+    if (order == null || _isUpdatingStatus || order.isPendingAcceptance) return;
+    setState(() => _isUpdatingStatus = true);
+    try {
+      final launched = await _openNavigation(
+        order.restaurantLatitude, order.restaurantLongitude, order.restaurantAddress,
+      );
+      if (!launched || order.status != 'RIDER_ACCEPTED') return;
+      final started = await ApiService.startPickupNavigation(order.id);
+      if (!mounted) return;
+      if (started) {
+        await _fetchDetail(silent: true, force: true);
       } else {
-        await launchUrl(mapUri, mode: LaunchMode.externalApplication);
-      }
-    } catch (e) {
-      if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Could not open map navigation')),
+          const SnackBar(content: Text('Pickup status could not sync. Tap Navigate to Shop to retry.')),
         );
       }
+    } finally {
+      if (mounted) setState(() => _isUpdatingStatus = false);
     }
   }
 
@@ -522,7 +541,11 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
   Future<void> _performStatusUpdate(String newStatus) async {
     setState(() => _isUpdatingStatus = true);
 
-    final res = await ApiService.updateOrderStatus(widget.orderId, newStatus);
+    final res = switch (newStatus) {
+      'ACCEPTED' => await ApiService.acceptOrder(widget.orderId, widget.phone),
+      'REJECTED' => await ApiService.declineOrder(widget.orderId, widget.phone),
+      _ => await ApiService.updateOrderStatus(widget.orderId, newStatus),
+    };
 
     if (!mounted) return;
 
@@ -540,7 +563,9 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
       );
 
       setState(() {
-        if (_order != null) {
+        if (res['order'] is OrderModel) {
+          _order = res['order'] as OrderModel;
+        } else if (_order != null && newStatus != 'ACCEPTED') {
           _order = OrderModel(
             id: _order!.id,
             orderNumber: _order!.orderNumber,
@@ -745,13 +770,10 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                                         foregroundColor: Colors.white,
                                         padding: const EdgeInsets.symmetric(vertical: 12),
                                       ),
-                                      onPressed: () => _openNavigation(
-                                        _order!.restaurantLatitude,
-                                        _order!.restaurantLongitude,
-                                        _order!.restaurantAddress,
-                                      ),
+                                      onPressed: _isUpdatingStatus || _order!.isPendingAcceptance
+                                          ? null : _navigateToShop,
                                       icon: const Icon(Icons.navigation),
-                                      label: const Text('Navigate'),
+                                      label: const Text('Navigate to Shop'),
                                     ),
                                   ),
                                 ],
@@ -999,7 +1021,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                           ),
                         ),
                       ] else if (!isDelivered && _order!.status.toUpperCase() != 'CANCELLED' && _order!.status.toUpperCase() != 'REJECTED') ...[
-                        if (_order!.status.toUpperCase() != 'OUT_FOR_DELIVERY') ...[
+                        if (!const {'OUT_FOR_DELIVERY', 'RIDER_ACCEPTED', 'ARRIVED_AT_CUSTOMER'}.contains(_order!.status.toUpperCase())) ...[
                           ElevatedButton(
                             style: ElevatedButton.styleFrom(
                               backgroundColor: const Color(0xFF38B000),
@@ -1036,7 +1058,8 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                             elevation: 3,
                           ),
-                          onPressed: _isUpdatingStatus ? null : _promptMarkAsDelivered,
+                          onPressed: _isUpdatingStatus || _order!.status == 'RIDER_ACCEPTED'
+                              ? null : _promptMarkAsDelivered,
                           icon: _isUpdatingStatus
                               ? const SizedBox(
                                   height: 20,

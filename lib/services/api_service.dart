@@ -409,6 +409,17 @@ class ApiService {
     }
   }
 
+  static Future<bool> startPickupNavigation(String orderId) async {
+    final url = Uri.parse('$baseUrl/api/v1/delivery/orders/$orderId/start-pickup');
+    try {
+      final response = await http.post(url, headers: await _getHeaders())
+          .timeout(timeoutDuration);
+      return response.statusCode >= 200 && response.statusCode < 300;
+    } catch (_) {
+      return false;
+    }
+  }
+
   // PATCH /api/v1/delivery/orders/{orderId}/status
   static Future<Map<String, dynamic>> updateOrderStatus(
     String orderId,
