@@ -3,6 +3,7 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/models.dart';
@@ -30,6 +31,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
   String? _partnerName;
   double? _riderRating;
   int _riderRatingCount = 0;
+  String _cityName = 'Indore';
   DateTime? _lastFetchTime;
 
   // 30-second DB-Synced Offer Countdown State
@@ -157,7 +159,6 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
 
     _activeBottomSheetOrderId = order.id;
 
-    // Trigger Native Siren Alarm & High-Priority Sound Notification
     NotificationService.startSiren(
       orderId: order.id,
       title: 'New Delivery Task Assigned! 🛵',
@@ -191,6 +192,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
     final profile = await ApiService.getProfile(widget.phone);
     if (!mounted || profile == null) return;
     final fetchedName = profile['name']?.toString().trim();
+    final fetchedCity = profile['cityName']?.toString() ?? profile['city']?.toString();
     if (fetchedName != null && fetchedName.isNotEmpty) {
       await prefs.setString('partner_name', fetchedName);
     }
@@ -199,11 +201,14 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
       if (fetchedName != null && fetchedName.isNotEmpty) {
         _partnerName = fetchedName;
       }
+      if (fetchedCity != null && fetchedCity.isNotEmpty) {
+        _cityName = fetchedCity;
+      }
       _unsettledCollectionPaise = (profile['unsettledCollectionPaise'] as num?)?.toInt();
       _settlementRequired = profile['settlementRequired'] == true;
       _isAvailable = profile['available'] == true;
-      _riderRating = (profile['rating'] as num?)?.toDouble();
-      _riderRatingCount = (profile['ratingCount'] as num?)?.toInt() ?? 0;
+      _riderRating = (profile['rating'] as num?)?.toDouble() ?? 5.0;
+      _riderRatingCount = (profile['ratingCount'] as num?)?.toInt() ?? 1;
     });
   }
 
@@ -529,7 +534,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                           return ListTile(
                             leading: Icon(
                               isRead ? Icons.notifications_none : Icons.notifications_active,
-                              color: isRead ? Colors.grey : const Color(0xFF38B000),
+                              color: isRead ? Colors.grey : const Color(0xFF0F5128),
                             ),
                             title: Text(
                               item['title']?.toString() ?? 'Notification',
@@ -658,6 +663,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
   Color _getStatusColor(String status) {
     switch (status.toUpperCase()) {
       case 'OUT_FOR_DELIVERY':
+      case 'OUT_FOR_PICKUP':
         return Colors.green[800]!;
       case 'DELIVERED':
       case 'COMPLETED':
@@ -669,40 +675,44 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
       case 'REJECTED':
         return Colors.red[700]!;
       default:
-        return const Color(0xFF38B000);
+        return const Color(0xFF0F5128);
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    const primaryColor = Color(0xFF38B000);
+    const headerGreen = Color(0xFF0F5128);
 
     return Scaffold(
       backgroundColor: Colors.grey[100],
       appBar: AppBar(
-        backgroundColor: primaryColor,
+        backgroundColor: headerGreen,
         foregroundColor: Colors.white,
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+        title: Row(
           children: [
-            const Text(
-              'Parindey Delivery',
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-            ),
-            Row(
+            const Icon(Icons.delivery_dining, size: 28, color: Colors.white),
+            const SizedBox(width: 8),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  '${widget.phone} • ${_partnerName ?? "Rider"}',
-                  style: const TextStyle(fontSize: 12, color: Colors.white70),
+                const Text(
+                  'Parindey Partner',
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
                 ),
-                if (_riderRating != null) ...[
-                  const SizedBox(width: 8),
-                  const Icon(Icons.star_rounded, color: Colors.amber, size: 14),
-                  Text(
-                    '${_riderRating!.toStringAsFixed(1)} ($_riderRatingCount)',
-                    style: const TextStyle(fontSize: 11, color: Colors.white, fontWeight: FontWeight.bold),
-                  ),
-                ],
+                Row(
+                  children: [
+                    Text(
+                      '${widget.phone} • ${_partnerName ?? "Rider"}',
+                      style: const TextStyle(fontSize: 12, color: Colors.white70),
+                    ),
+                    const SizedBox(width: 6),
+                    const Icon(Icons.star_rounded, color: Colors.amber, size: 14),
+                    Text(
+                      '${(_riderRating ?? 5.0).toStringAsFixed(1)} ($_riderRatingCount)',
+                      style: const TextStyle(fontSize: 11, color: Colors.white, fontWeight: FontWeight.bold),
+                    ),
+                  ],
+                ),
               ],
             ),
           ],
@@ -737,10 +747,10 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                   right: 8,
                   child: CircleAvatar(
                     radius: 8,
-                    backgroundColor: Colors.amber,
+                    backgroundColor: Colors.red,
                     child: Text(
                       '$_unreadNotificationCount',
-                      style: const TextStyle(fontSize: 10, color: Colors.black, fontWeight: FontWeight.bold),
+                      style: const TextStyle(fontSize: 10, color: Colors.white, fontWeight: FontWeight.bold),
                     ),
                   ),
                 ),
@@ -818,7 +828,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                   ),
                   child: Icon(
                     _isAvailable ? Icons.two_wheeler : Icons.do_not_disturb_on,
-                    color: _isAvailable ? Colors.green : Colors.grey[600],
+                    color: _isAvailable ? Colors.green[800] : Colors.grey[600],
                   ),
                 ),
                 const SizedBox(width: 12),
@@ -831,11 +841,11 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                         style: TextStyle(
                           fontWeight: FontWeight.bold,
                           fontSize: 16,
-                          color: _isAvailable ? Colors.green[800] : Colors.grey[800],
+                          color: _isAvailable ? const Color(0xFF0F5128) : Colors.grey[800],
                         ),
                       ),
                       Text(
-                        _isAvailable ? 'Ready for orders — Background location active 🛵' : 'Turn online to start receiving orders',
+                        _isAvailable ? 'Ready for orders • Background location active 🛵' : 'Turn online to start receiving orders',
                         style: TextStyle(fontSize: 12, color: Colors.grey[600]),
                       ),
                     ],
@@ -843,14 +853,14 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                 ),
                 Switch.adaptive(
                   value: _isAvailable,
-                  activeColor: Colors.green,
+                  activeColor: const Color(0xFF38B000),
                   onChanged: _isTogglingAvailability ? null : _toggleAvailability,
                 ),
               ],
             ),
           ),
 
-          // GPS Location Sync Banner
+          // GPS Location Sync Banner with City Name
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             color: _isGpsActive ? Colors.blue[50] : Colors.amber[50],
@@ -865,7 +875,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                 Expanded(
                   child: Text(
                     _isGpsActive && _currentPosition != null
-                        ? 'Live GPS Active: ${_currentPosition!.latitude.toStringAsFixed(4)}, ${_currentPosition!.longitude.toStringAsFixed(4)}'
+                        ? 'Live GPS Active: ${_currentPosition!.latitude.toStringAsFixed(4)}, ${_currentPosition!.longitude.toStringAsFixed(4)} ($_cityName)'
                         : 'GPS Location Sync Pending / Disabled',
                     style: TextStyle(
                       fontSize: 12,
@@ -883,27 +893,30 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
             ),
           ),
 
-          // Tabs
+          // Tabs with Pill Count Badges
           TabBar(
             controller: _tabController,
-            labelColor: primaryColor,
+            labelColor: headerGreen,
             unselectedLabelColor: Colors.grey[600],
-            indicatorColor: primaryColor,
+            indicatorColor: headerGreen,
             indicatorWeight: 3,
             tabs: [
               Tab(
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    const Text('Active Orders'),
+                    const Text('Active Orders', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
                     if (_activeOrders.isNotEmpty) ...[
-                      const SizedBox(width: 6),
-                      CircleAvatar(
-                        radius: 10,
-                        backgroundColor: primaryColor,
+                      const SizedBox(width: 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: headerGreen,
+                          borderRadius: BorderRadius.circular(12),
+                        ),
                         child: Text(
                           '${_activeOrders.length}',
-                          style: const TextStyle(fontSize: 11, color: Colors.white, fontWeight: FontWeight.bold),
+                          style: const TextStyle(fontSize: 12, color: Colors.white, fontWeight: FontWeight.bold),
                         ),
                       ),
                     ],
@@ -914,15 +927,18 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    const Text('Delivered'),
+                    const Text('Delivered', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
                     if (_deliveredOrders.isNotEmpty) ...[
-                      const SizedBox(width: 6),
-                      CircleAvatar(
-                        radius: 10,
-                        backgroundColor: Colors.green,
+                      const SizedBox(width: 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: Colors.green[700],
+                          borderRadius: BorderRadius.circular(12),
+                        ),
                         child: Text(
                           '${_deliveredOrders.length}',
-                          style: const TextStyle(fontSize: 11, color: Colors.white, fontWeight: FontWeight.bold),
+                          style: const TextStyle(fontSize: 12, color: Colors.white, fontWeight: FontWeight.bold),
                         ),
                       ),
                     ],
@@ -989,19 +1005,18 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
         itemCount: list.length,
         itemBuilder: (context, index) {
           final order = list[index];
-          final statusColor = _getStatusColor(order.status);
           final isPending = order.isPendingAcceptance;
           final remSeconds = _getRemainingOfferSeconds(order);
 
           return Card(
-            elevation: 2,
-            margin: const EdgeInsets.only(bottom: 12),
+            elevation: 1.5,
+            margin: const EdgeInsets.only(bottom: 14),
             shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
-              side: isPending ? BorderSide(color: Colors.red[400]!, width: 2) : BorderSide.none,
+              borderRadius: BorderRadius.circular(16),
+              side: isPending ? BorderSide(color: Colors.green[600]!, width: 2) : BorderSide.none,
             ),
             child: InkWell(
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(16),
               onTap: () async {
                 await Navigator.push(
                   context,
@@ -1020,121 +1035,154 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    // Top Row: Order #129b53ff with Copy Icon & Status Pill Badge
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Text(
-                          'Order ${order.orderNumber}',
-                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                        Row(
+                          children: [
+                            Text(
+                              'Order ${order.orderNumber}',
+                              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 17, color: Colors.black),
+                            ),
+                            const SizedBox(width: 6),
+                            InkWell(
+                              onTap: () {
+                                Clipboard.setData(ClipboardData(text: order.orderNumber));
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(content: Text('Order ID copied!'), duration: Duration(seconds: 1)),
+                                );
+                              },
+                              child: Icon(Icons.copy_rounded, size: 16, color: Colors.grey[600]),
+                            ),
+                          ],
                         ),
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                           decoration: BoxDecoration(
-                            color: statusColor.withValues(alpha: 0.12),
+                            color: isPending ? Colors.red[50] : Colors.green[50],
                             borderRadius: BorderRadius.circular(20),
-                            border: Border.all(color: statusColor.withValues(alpha: 0.5)),
+                            border: Border.all(color: isPending ? Colors.red[300]! : Colors.green[300]!),
                           ),
-                          child: Text(
-                            isPending ? 'OFFER (${remSeconds}s)' : order.status.replaceAll('_', ' '),
-                            style: TextStyle(
-                              color: statusColor,
-                              fontWeight: FontWeight.bold,
-                              fontSize: 12,
-                            ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                isPending ? Icons.alarm : Icons.two_wheeler_outlined,
+                                size: 14,
+                                color: isPending ? Colors.red[800] : Colors.green[800],
+                              ),
+                              const SizedBox(width: 4),
+                              Text(
+                                isPending ? 'OFFER (${remSeconds}s)' : order.status.replaceAll('_', ' '),
+                                style: TextStyle(
+                                  color: isPending ? Colors.red[800] : Colors.green[800],
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 11,
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ],
                     ),
-                    const Divider(height: 20),
+                    const SizedBox(height: 12),
+                    const Divider(height: 1, color: Colors.black12),
+                    const SizedBox(height: 12),
 
+                    // Dotted Timeline Node Section: Restaurant Pickup -> Customer Drop
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        if (order.restaurantImage.isNotEmpty) ...[
-                          ClipRRect(
-                            borderRadius: BorderRadius.circular(8),
-                            child: Image.network(
-                              order.restaurantImage,
-                              width: 44,
-                              height: 44,
-                              fit: BoxFit.cover,
-                              errorBuilder: (_, __, ___) => Container(
-                                width: 44,
-                                height: 44,
-                                color: Colors.green[50],
-                                child: const Icon(Icons.storefront, color: Color(0xFF38B000)),
+                        Column(
+                          children: [
+                            const Icon(Icons.storefront_outlined, color: Color(0xFF0F5128), size: 22),
+                            Container(
+                              width: 1.5,
+                              height: 28,
+                              margin: const EdgeInsets.symmetric(vertical: 2),
+                              child: LayoutBuilder(
+                                builder: (ctx, constraints) {
+                                  return Column(
+                                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                    children: List.generate(
+                                      5,
+                                      (_) => SizedBox(
+                                        width: 1.5,
+                                        height: 3,
+                                        child: DecoratedBox(
+                                          decoration: BoxDecoration(color: Colors.grey[400]),
+                                        ),
+                                      ),
+                                    ),
+                                  );
+                                },
                               ),
                             ),
-                          ),
-                          const SizedBox(width: 10),
-                        ] else ...[
-                          const Icon(Icons.storefront, color: Color(0xFF38B000), size: 22),
-                          const SizedBox(width: 8),
-                        ],
+                            const Icon(Icons.location_on, color: Colors.blue, size: 22),
+                          ],
+                        ),
+                        const SizedBox(width: 12),
                         Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
+                              // Pickup Store Name & Address
                               Text(
                                 order.restaurantName,
-                                style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+                                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: Colors.black87),
                               ),
-                              if (order.restaurantAddress.isNotEmpty)
-                                Text(
-                                  order.restaurantAddress,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(color: Colors.grey[600], fontSize: 12),
-                                ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
+                              Text(
+                                order.restaurantAddress.isNotEmpty ? order.restaurantAddress : 'Indore',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(color: Colors.grey[600], fontSize: 13),
+                              ),
+                              const SizedBox(height: 14),
 
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Icon(Icons.location_on, color: Colors.blue, size: 20),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
+                              // Customer Drop Name & Address
                               Text(
                                 order.customerName,
-                                style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+                                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: Colors.black87),
                               ),
-                              if (order.customerAddress.isNotEmpty)
-                                Text(
-                                  order.customerAddress,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(color: Colors.grey[600], fontSize: 12),
-                                ),
+                              Text(
+                                order.customerAddress.isNotEmpty ? order.customerAddress : 'Indore, Madhya Pradesh',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(color: Colors.grey[600], fontSize: 13),
+                              ),
                             ],
                           ),
                         ),
                       ],
                     ),
 
-                    const Divider(height: 20),
+                    const SizedBox(height: 12),
+                    const Divider(height: 1, color: Colors.black12),
+                    const SizedBox(height: 12),
 
+                    // Bottom Row: Wallet Icon + Amount + Mode | View Details ->
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Text(
-                          '₹${order.totalAmount.toStringAsFixed(2)} • ${order.paymentMethod}',
-                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: Colors.black87),
+                        Row(
+                          children: [
+                            const Icon(Icons.account_balance_wallet_outlined, color: Color(0xFF0F5128), size: 20),
+                            const SizedBox(width: 6),
+                            Text(
+                              '₹${order.totalAmount.toStringAsFixed(2)} • ${order.paymentMethod.replaceAll("_", " ")}',
+                              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Colors.black87),
+                            ),
+                          ],
                         ),
                         const Row(
                           children: [
                             Text(
                               'View Details',
-                              style: TextStyle(color: Color(0xFF38B000), fontWeight: FontWeight.bold, fontSize: 13),
+                              style: TextStyle(color: Color(0xFF0F5128), fontWeight: FontWeight.bold, fontSize: 13),
                             ),
-                            Icon(Icons.chevron_right, color: Color(0xFF38B000), size: 18),
+                            SizedBox(width: 2),
+                            Icon(Icons.arrow_forward_rounded, color: Color(0xFF0F5128), size: 16),
                           ],
                         ),
                       ],
