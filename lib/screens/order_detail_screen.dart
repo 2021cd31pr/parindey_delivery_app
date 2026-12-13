@@ -110,16 +110,20 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
     }
 
     final freshOrder = await ApiService.getOrderDetails(widget.orderId);
-    if (mounted) {
-      setState(() {
-        if (freshOrder != null) {
+    if (mounted && freshOrder != null) {
+      final hasChanged = _order == null ||
+          _order!.status != freshOrder.status ||
+          _order!.paymentStatus != freshOrder.paymentStatus;
+
+      if (hasChanged || _isLoading) {
+        setState(() {
           _order = freshOrder;
           if (_order!.isPendingAcceptance && (_offerCountdownTimer == null || !_offerCountdownTimer!.isActive)) {
             _startOfferTimer();
           }
-        }
-        _isLoading = false;
-      });
+          _isLoading = false;
+        });
+      }
     }
   }
 
