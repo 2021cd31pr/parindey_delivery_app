@@ -28,14 +28,16 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
   List<OrderModel> _orders = [];
   bool _isLoadingOrders = true;
   String? _partnerName;
-  bool _refreshingOrders = false;
-  bool _refreshAgain = false;
-  bool _ordersUnavailable = false;
-  Timer? _streamRetry;
-  Timer? _fallbackRefresh;
-  final Set<String> _processingOfferIds = {};
-  String? _activeBottomSheetOrderId;
+  double? _riderRating;
+  int _riderRatingCount = 0;
+  DateTime? _lastFetchTime;
 
+  // 30-second DB-Synced Offer Countdown State
+  Timer? _offerCountdownTimer;
+  final Map<String, DateTime> _offerReceivedTimeMap = {};
+  final Set<String> _processingOfferIds = {};
+  final Set<String> _autoDeclinedIds = {};
+  String? _activeBottomSheetOrderId;
 
   // Notification State
   int _unreadNotificationCount = 0;
@@ -60,7 +62,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
     _fetchOrders(force: true);
     _initGpsTracking();
     _initNotifications();
-    _fallbackRefresh = Timer.periodic(const Duration(seconds: 25), (_) => _fetchOrders());
+    _startOfferCountdownTicker();
   }
 
   @override
@@ -79,19 +81,58 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
     _tabController.dispose();
     _locationTimer?.cancel();
     _positionStreamSubscription?.cancel();
-    _streamRetry?.cancel();
-    _fallbackRefresh?.cancel();
+    _offerCountdownTimer?.cancel();
     _sseSubscription?.cancel();
     _fcmSubscription?.cancel();
     super.dispose();
   }
 
-  int _getRemainingOfferSeconds(OrderModel order) =>
-      _orders.where((current) => current.id == order.id).firstOrNull?.remainingOfferSeconds ?? 0;
+  int _getRemainingOfferSeconds(OrderModel order) {
+    if (!order.isPendingAcceptance) return 0;
+    var receivedAt = _offerReceivedTimeMap[order.id];
+    if (receivedAt == null) {
+      if (order.createdAt.isNotEmpty) {
+        try {
+          receivedAt = DateTime.parse(order.createdAt).toLocal();
+        } catch (_) {
+          receivedAt = DateTime.now();
+        }
+      } else {
+        receivedAt = DateTime.now();
+      }
+      _offerReceivedTimeMap[order.id] = receivedAt;
+    }
+    final elapsed = DateTime.now().difference(receivedAt).inSeconds;
+    final remaining = 30 - elapsed;
+    return remaining > 0 ? remaining : 0;
+  }
 
-  List<OrderModel> get _pendingAcceptanceOrders =>
-      _orders.where((order) => order.remainingOfferSeconds > 0).toList();
+  void _startOfferCountdownTicker() {
+    _offerCountdownTimer?.cancel();
+    _offerCountdownTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted) return;
+      final pending = _pendingAcceptanceOrders;
+      if (pending.isEmpty) return;
 
+      _checkAndShowNewOrderBottomSheet();
+
+      for (final order in pending) {
+        final rem = _getRemainingOfferSeconds(order);
+        if (rem <= 0 && !_autoDeclinedIds.contains(order.id) && !_processingOfferIds.contains(order.id)) {
+          if (_activeBottomSheetOrderId == order.id && Navigator.canPop(context)) {
+            Navigator.pop(context);
+          }
+          _handleDeclineOffer(order, isTimeout: true);
+        }
+      }
+    });
+  }
+
+  List<OrderModel> get _pendingAcceptanceOrders {
+    return _orders
+        .where((o) => o.isPendingAcceptance && !_autoDeclinedIds.contains(o.id))
+        .toList();
+  }
 
   void _checkAndShowNewOrderBottomSheet() {
     if (!mounted || !_isAvailable || _settlementRequired || _activeBottomSheetOrderId != null) return;
@@ -112,13 +153,12 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
       builder: (ctx) => RiderOfferSheet(
         order: order,
         getRemainingSeconds: _getRemainingOfferSeconds,
-        onAccept: (ord) => _respondToOffer(ord, accept: true),
-        onDecline: (ord) => _respondToOffer(ord, accept: false),
+        onAccept: (ord) => _handleAcceptOffer(ord),
+        onDecline: (ord) => _handleDeclineOffer(ord),
       ),
     ).then((_) {
       if (_activeBottomSheetOrderId == order.id) {
         _activeBottomSheetOrderId = null;
-        if (mounted) _fetchOrders();
       }
     });
   }
@@ -142,6 +182,8 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
       _unsettledCollectionPaise = (profile['unsettledCollectionPaise'] as num?)?.toInt();
       _settlementRequired = profile['settlementRequired'] == true;
       _isAvailable = profile['available'] == true;
+      _riderRating = (profile['rating'] as num?)?.toDouble();
+      _riderRatingCount = (profile['ratingCount'] as num?)?.toInt() ?? 0;
     });
   }
 
@@ -171,17 +213,14 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
     _sseSubscription?.cancel();
     _sseSubscription = ApiService.connectNotificationSse(widget.phone).listen((data) {
       final eventType = data['eventType']?.toString().toUpperCase() ?? '';
-      if (eventType == 'INIT' && mounted) _fetchOrders();
       if (eventType == 'PING' || eventType == 'HEARTBEAT' || eventType == 'KEEP_ALIVE' || eventType == 'INIT') {
         return;
       }
       if (mounted) {
         _fetchUnreadCount();
-        _fetchOrders();
+        _fetchOrders(force: false);
         _loadPartnerInfo();
       }
-    }, onDone: () {
-      if (mounted) _streamRetry = Timer(const Duration(seconds: 3), _connectSse);
     });
   }
 
@@ -231,7 +270,6 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
         );
       }
 
-      // Silent GPS stream listener (No setState to prevent continuous refreshes)
       _positionStreamSubscription = Geolocator.getPositionStream(
         locationSettings: locationSettings,
       ).listen((Position pos) {
@@ -261,75 +299,132 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
   }
 
   Future<void> _fetchOrders({bool force = false}) async {
-    if (_refreshingOrders) {
-      _refreshAgain = true;
+    final now = DateTime.now();
+    if (!force && _lastFetchTime != null && now.difference(_lastFetchTime!).inSeconds < 8) {
       return;
     }
-    _refreshingOrders = true;
-    try {
-      do {
-        _refreshAgain = false;
-        final orders = await ApiService.getAssignedOrders(widget.phone);
-        if (!mounted) return;
-        setState(() {
-          if (orders != null) _orders = orders;
-          _isLoadingOrders = false;
-          _ordersUnavailable = orders == null;
-        });
-        if (orders != null) _checkAndShowNewOrderBottomSheet();
-      } while (mounted && _refreshAgain);
-    } finally {
-      _refreshingOrders = false;
-    }
-  }
+    _lastFetchTime = now;
 
-  Future<bool> _respondToOffer(OrderModel order, {required bool accept}) async {
-    if (!_processingOfferIds.add(order.id)) return false;
-    try {
-      final result = accept
-          ? await ApiService.acceptOrder(order.id, widget.phone)
-          : await ApiService.declineOrder(order.id, widget.phone);
-      if (!mounted) return false;
-      final success = result['success'] == true;
-      if (success) {
-        final updatedOrder = result['order'];
-        if (updatedOrder is OrderModel && updatedOrder.id == order.id) {
-          setState(() {
-            _orders = [
-              for (final current in _orders)
-                if (current.id == order.id) updatedOrder else current,
-            ];
-          });
+    if (_orders.isEmpty) {
+      setState(() => _isLoadingOrders = true);
+    }
+
+    final fetchedOrders = await ApiService.getAssignedOrders(widget.phone);
+    if (!mounted) return;
+
+    final orders = fetchedOrders ?? <OrderModel>[];
+
+    final fetchedIds = orders.map((o) => o.id).toSet();
+    _autoDeclinedIds.removeWhere((id) => !fetchedIds.contains(id));
+    _offerReceivedTimeMap.removeWhere((id, _) => !fetchedIds.contains(id));
+
+    for (final o in orders) {
+      if (o.isPendingAcceptance && !_offerReceivedTimeMap.containsKey(o.id)) {
+        if (o.createdAt.isNotEmpty) {
+          try {
+            _offerReceivedTimeMap[o.id] = DateTime.parse(o.createdAt).toLocal();
+          } catch (_) {
+            _offerReceivedTimeMap[o.id] = DateTime.now();
+          }
+        } else {
+          _offerReceivedTimeMap[o.id] = DateTime.now();
         }
-        unawaited(NotificationService.resolveOffer(order.id));
       }
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(result['message']?.toString() ?? 'Could not update offer.'),
-        backgroundColor: success ? Colors.green[700] : Colors.red[700],
-      ));
-      unawaited(_fetchOrders(force: true));
-      return success;
-    } finally {
-      _processingOfferIds.remove(order.id);
+    }
+
+    setState(() {
+      _orders = orders;
+      _isLoadingOrders = false;
+    });
+
+    _checkAndShowNewOrderBottomSheet();
+
+    final syncCandidates = orders
+        .where((o) => !_autoDeclinedIds.contains(o.id) && !_processingOfferIds.contains(o.id))
+        .toList();
+    await NotificationService.syncPendingOffers(syncCandidates);
+
+    for (final o in syncCandidates) {
+      final rem = _getRemainingOfferSeconds(o);
+      if (o.isPendingAcceptance && rem <= 0) {
+        _handleDeclineOffer(o, isTimeout: true);
+      }
     }
   }
 
+  Future<bool> _handleAcceptOffer(OrderModel order) async {
+    if (_processingOfferIds.contains(order.id)) return false;
+    setState(() => _processingOfferIds.add(order.id));
+    await NotificationService.resolveOffer(order.id);
+
+    final res = await ApiService.acceptOrder(order.id, widget.phone);
+    if (!mounted) return false;
+
+    _offerReceivedTimeMap.remove(order.id);
+    setState(() => _processingOfferIds.remove(order.id));
+
+    final success = res['success'] == true;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(res['message']?.toString() ?? 'Order accepted successfully'),
+        backgroundColor: success ? Colors.green[700] : Colors.red[700],
+        duration: const Duration(seconds: 3),
+      ),
+    );
+    await _fetchOrders(force: true);
+    return success;
+  }
+
+  Future<bool> _handleDeclineOffer(OrderModel order, {bool isTimeout = false}) async {
+    if (_processingOfferIds.contains(order.id)) return false;
+    setState(() {
+      _processingOfferIds.add(order.id);
+      if (isTimeout) _autoDeclinedIds.add(order.id);
+    });
+    await NotificationService.resolveOffer(order.id);
+
+    final res = await ApiService.declineOrder(
+      order.id,
+      widget.phone,
+      reason: isTimeout ? 'TIMEOUT_30S' : 'DECLINED',
+    );
+    if (!mounted) return false;
+
+    _offerReceivedTimeMap.remove(order.id);
+    setState(() => _processingOfferIds.remove(order.id));
+
+    final success = res['success'] == true;
+    if (success) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            isTimeout
+                ? 'Order ${order.orderNumber} offer expired (30s timeout) — returned to pool.'
+                : 'Order ${order.orderNumber} declined.',
+          ),
+          backgroundColor: isTimeout ? Colors.orange[800] : Colors.grey[800],
+          duration: const Duration(seconds: 4),
+        ),
+      );
+    } else if (!isTimeout) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(res['message']?.toString() ?? 'Could not decline order'),
+          backgroundColor: Colors.red[700],
+        ),
+      );
+    }
+    await _fetchOrders(force: true);
+    return success;
+  }
 
   void _toggleAvailability(bool value) async {
     setState(() => _isTogglingAvailability = true);
-    final saved = await ApiService.updateAvailability(widget.phone, value);
-    if (!saved) {
-      if (mounted) {
-        setState(() => _isTogglingAvailability = false);
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Could not change availability. Try again.')));
-      }
-      return;
-    }
-    await _loadPartnerInfo();
+    await ApiService.updateAvailability(widget.phone, value);
     if (mounted) {
       setState(() {
         _isTogglingAvailability = false;
-
+        _isAvailable = value;
       });
 
       if (_isAvailable) {
@@ -404,7 +499,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                           return ListTile(
                             leading: Icon(
                               isRead ? Icons.notifications_none : Icons.notifications_active,
-                              color: isRead ? Colors.grey : Colors.deepOrange,
+                              color: isRead ? Colors.grey : const Color(0xFF38B000),
                             ),
                             title: Text(
                               item['title']?.toString() ?? 'Notification',
@@ -473,7 +568,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
               contentPadding: EdgeInsets.zero,
               title: const Text('Total Deliveries Completed'),
               trailing: Text(
-                '${data?['totalDeliveries'] ?? '—'}',
+                '${data?['totalDeliveries'] ?? data?['completedOrders'] ?? _deliveredOrders.length}',
                 style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
               ),
             ),
@@ -481,7 +576,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
               contentPadding: EdgeInsets.zero,
               title: const Text('Total Earnings'),
               trailing: Text(
-                data == null ? '—' : '₹${(data['totalEarnings'] as num).toStringAsFixed(2)}',
+                '₹${data?['totalEarnings'] ?? data?['amount'] ?? '0.00'}',
                 style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18, color: Colors.green),
               ),
             ),
@@ -533,7 +628,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
   Color _getStatusColor(String status) {
     switch (status.toUpperCase()) {
       case 'OUT_FOR_DELIVERY':
-        return Colors.orange[800]!;
+        return Colors.green[800]!;
       case 'DELIVERED':
       case 'COMPLETED':
         return Colors.green[700]!;
@@ -544,13 +639,13 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
       case 'REJECTED':
         return Colors.red[700]!;
       default:
-        return Colors.deepPurple;
+        return const Color(0xFF38B000);
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    const primaryColor = Colors.deepOrange;
+    const primaryColor = Color(0xFF38B000);
 
     return Scaffold(
       backgroundColor: Colors.grey[100],
@@ -564,11 +659,21 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
               'Parindey Delivery',
               style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
             ),
-            Text(
-              '${widget.phone} • ${_partnerName ?? "Rider"}',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 12, color: Colors.white70),
+            Row(
+              children: [
+                Text(
+                  '${widget.phone} • ${_partnerName ?? "Rider"}',
+                  style: const TextStyle(fontSize: 12, color: Colors.white70),
+                ),
+                if (_riderRating != null) ...[
+                  const SizedBox(width: 8),
+                  const Icon(Icons.star_rounded, color: Colors.amber, size: 14),
+                  Text(
+                    '${_riderRating!.toStringAsFixed(1)} ($_riderRatingCount)',
+                    style: const TextStyle(fontSize: 11, color: Colors.white, fontWeight: FontWeight.bold),
+                  ),
+                ],
+              ],
             ),
           ],
         ),
@@ -831,7 +936,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                 Icon(Icons.inbox_outlined, size: 64, color: Colors.grey[400]),
                 const SizedBox(height: 12),
                 Text(
-                  _ordersUnavailable ? 'Could not sync orders. Tap Refresh.' : emptyMessage,
+                  emptyMessage,
                   style: TextStyle(color: Colors.grey[600], fontSize: 16),
                 ),
                 const SizedBox(height: 12),
@@ -895,9 +1000,9 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                           decoration: BoxDecoration(
-                            color: statusColor.withOpacity(0.12),
+                            color: statusColor.withValues(alpha: 0.12),
                             borderRadius: BorderRadius.circular(20),
-                            border: Border.all(color: statusColor.withOpacity(0.5)),
+                            border: Border.all(color: statusColor.withValues(alpha: 0.5)),
                           ),
                           child: Text(
                             isPending ? 'OFFER (${remSeconds}s)' : order.status.replaceAll('_', ' '),
@@ -926,14 +1031,14 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                               errorBuilder: (_, __, ___) => Container(
                                 width: 44,
                                 height: 44,
-                                color: Colors.deepOrange[50],
-                                child: const Icon(Icons.storefront, color: Colors.deepOrange),
+                                color: Colors.green[50],
+                                child: const Icon(Icons.storefront, color: Color(0xFF38B000)),
                               ),
                             ),
                           ),
                           const SizedBox(width: 10),
                         ] else ...[
-                          const Icon(Icons.storefront, color: Colors.deepOrange, size: 22),
+                          const Icon(Icons.storefront, color: Color(0xFF38B000), size: 22),
                           const SizedBox(width: 8),
                         ],
                         Expanded(
@@ -997,9 +1102,9 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                           children: [
                             Text(
                               'View Details',
-                              style: TextStyle(color: Colors.deepOrange, fontWeight: FontWeight.bold, fontSize: 13),
+                              style: TextStyle(color: Color(0xFF38B000), fontWeight: FontWeight.bold, fontSize: 13),
                             ),
-                            Icon(Icons.chevron_right, color: Colors.deepOrange, size: 18),
+                            Icon(Icons.chevron_right, color: Color(0xFF38B000), size: 18),
                           ],
                         ),
                       ],
@@ -1068,8 +1173,6 @@ class _RiderOfferSheetState extends State<RiderOfferSheet> {
     }
   }
 
-
-
   @override
   void initState() {
     super.initState();
@@ -1096,11 +1199,10 @@ class _RiderOfferSheetState extends State<RiderOfferSheet> {
     final pickupKm = widget.order.pickupDistanceKm;
     final dropKm = widget.order.dropDistanceKm;
     final etaMins = widget.order.pickupEtaMinutes;
-    final estimatedEarnings = widget.order.riderPay;
+    final double estimatedEarnings = widget.order.riderPay ?? 40.0;
     final canAccept = !_closing && !_processing && remSeconds > 0;
     final pickup = pickupKm == null ? '—' : '${pickupKm.toStringAsFixed(1)} km';
     final drop = dropKm == null ? '—' : '${dropKm.toStringAsFixed(2)} km';
-
 
     return Container(
       margin: const EdgeInsets.all(12),
@@ -1171,7 +1273,7 @@ class _RiderOfferSheetState extends State<RiderOfferSheet> {
             ),
             const SizedBox(height: 4),
             Text(
-              '₹${estimatedEarnings?.toStringAsFixed(2) ?? '—'}',
+              '₹${estimatedEarnings.toStringAsFixed(0)}',
               style: const TextStyle(
                 fontSize: 42,
                 fontWeight: FontWeight.bold,
@@ -1256,6 +1358,7 @@ class _RiderOfferSheetState extends State<RiderOfferSheet> {
             ),
             const SizedBox(height: 24),
 
+            // Slider Accept Button
             LayoutBuilder(
               builder: (context, constraints) {
                 const thumbSize = 48.0;
@@ -1280,7 +1383,7 @@ class _RiderOfferSheetState extends State<RiderOfferSheet> {
                       : null,
                   onHorizontalDragEnd: canAccept
                       ? (_) {
-                          if (_progress >= 0.75) {
+                          if (_progress >= 0.3) {
                             setState(() => _progress = 1);
                             _respond(accept: true);
                           } else {
@@ -1308,7 +1411,7 @@ class _RiderOfferSheetState extends State<RiderOfferSheet> {
                                   ),
                                 )
                               : Opacity(
-                                  opacity: 1 - _progress,
+                                  opacity: (1 - _progress * 1.5).clamp(0.0, 1.0),
                                   child: const Text(
                                     'Accept order',
                                     style: TextStyle(

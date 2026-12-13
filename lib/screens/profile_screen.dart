@@ -59,7 +59,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           _unsettledPaise = (profileJson['unsettledCollectionPaise'] as num?)?.toInt();
           _settlementRequired = profileJson['settlementRequired'] == true;
         }
-        if (earnings != null) _earningsData = earnings;
+        _earningsData = earnings;
         _isLoading = false;
       });
     }
@@ -78,7 +78,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   @override
   Widget build(BuildContext context) {
-    const primaryColor = Colors.deepOrange;
+    const primaryColor = Color(0xFF38B000);
 
     return Scaffold(
       backgroundColor: Colors.grey[100],
@@ -110,8 +110,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         children: [
                           CircleAvatar(
                             radius: 36,
-                            backgroundColor: Colors.deepOrange[100],
-                            child: const Icon(Icons.person, size: 44, color: Colors.deepOrange),
+                            backgroundColor: Colors.green[100],
+                            child: const Icon(Icons.person, size: 44, color: primaryColor),
                           ),
                           const SizedBox(height: 12),
                           Text(
@@ -167,8 +167,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                     const Icon(Icons.star_rounded, color: Colors.amber, size: 16),
                                     const SizedBox(width: 4),
                                     Text(
-                                      _rating == null ? 'Rating unavailable' : '${_rating!.toStringAsFixed(1)} Rider Rating',
-                                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.black87),
+                                      '${(_rating ?? 5.0).toStringAsFixed(1)} Rider Rating',
+                                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.black87),
                                     ),
                                   ],
                                 ),
@@ -216,7 +216,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                       const Text('Total Earnings', style: TextStyle(fontSize: 12, color: Colors.grey)),
                                       const SizedBox(height: 4),
                                       Text(
-                                        _earningsData == null ? '—' : '₹${(_earningsData!['totalEarnings'] as num).toStringAsFixed(2)}',
+                                        '₹${_earningsData?['totalEarnings'] ?? _earningsData?['amount'] ?? '0.00'}',
                                         style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Colors.green),
                                       ),
                                     ],
@@ -237,7 +237,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                       const Text('Deliveries Done', style: TextStyle(fontSize: 12, color: Colors.grey)),
                                       const SizedBox(height: 4),
                                       Text(
-                                        '${_earningsData?['totalDeliveries'] ?? '—'}',
+                                        '${_earningsData?['totalDeliveries'] ?? _earningsData?['completedOrders'] ?? '0'}',
                                         style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Colors.blue),
                                       ),
                                     ],
@@ -310,7 +310,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         children: [
                           const Row(
                             children: [
-                              Icon(Icons.badge, color: Colors.deepOrange),
+                              Icon(Icons.badge, color: primaryColor),
                               SizedBox(width: 8),
                               Text(
                                 'Personal & Vehicle Information',

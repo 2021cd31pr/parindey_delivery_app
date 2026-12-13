@@ -44,7 +44,7 @@ class _LoginScreenState extends State<LoginScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text('OTP sent successfully. Master OTP for testing is 123456.'),
-            backgroundColor: Colors.deepOrange,
+            backgroundColor: Color(0xFF38B000),
           ),
         );
       }
@@ -79,44 +79,46 @@ class _LoginScreenState extends State<LoginScreen> {
     if (res['success'] == true) {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString('partner_phone', phone);
-      if (res['data'] != null && res['data']['name'] != null) {
-        await prefs.setString('partner_name', res['data']['name'].toString());
+      final partnerName = res['partnerName']?.toString();
+      if (partnerName != null && partnerName.isNotEmpty) {
+        await prefs.setString('partner_name', partnerName);
       }
 
       await NotificationService.registerTokenForLoggedInUser();
 
       if (!mounted) return;
+
       Navigator.pushReplacement(
         context,
         MaterialPageRoute(builder: (context) => HomeScreen(phone: phone)),
       );
     } else {
       final msg = res['message']?.toString() ?? 'Login failed';
-      if (res['statusCode'] == 404 || msg.toLowerCase().contains('not found') || msg.toLowerCase().contains('register')) {
-        _showRegisterDialog(phone);
-      } else {
-        setState(() {
-          _errorMessage = msg;
-        });
+      setState(() {
+        _errorMessage = msg;
+      });
+
+      if (msg.toLowerCase().contains('not registered') || msg.toLowerCase().contains('signup')) {
+        _promptRegistration(phone);
       }
     }
   }
 
-  void _showRegisterDialog(String phone) {
+  void _promptRegistration(String phone) {
     showDialog(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Partner Not Found'),
+      builder: (ctx) => AlertDialog(
+        title: const Text('Partner Not Registered'),
         content: Text('No delivery partner account found for $phone. Would you like to register now?'),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context),
+            onPressed: () => Navigator.pop(ctx),
             child: const Text('Cancel'),
           ),
           ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: Colors.deepOrange),
+            style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF38B000)),
             onPressed: () {
-              Navigator.pop(context);
+              Navigator.pop(ctx);
               Navigator.push(
                 context,
                 MaterialPageRoute(builder: (context) => SignupScreen(initialPhone: phone)),
@@ -131,7 +133,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
   @override
   Widget build(BuildContext context) {
-    const primaryColor = Colors.deepOrange;
+    const primaryColor = Color(0xFF38B000);
 
     return Scaffold(
       backgroundColor: Colors.grey[50],
@@ -149,7 +151,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     height: 100,
                     width: 100,
                     decoration: BoxDecoration(
-                      color: primaryColor.withOpacity(0.1),
+                      color: primaryColor.withValues(alpha: 0.1),
                       shape: BoxShape.circle,
                     ),
                     child: const Icon(
@@ -179,42 +181,17 @@ class _LoginScreenState extends State<LoginScreen> {
                   ),
                   const SizedBox(height: 32),
 
-                  Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: Colors.amber[50],
-                      border: Border.all(color: Colors.amber[400]!),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(Icons.key_rounded, color: Colors.amber[900]),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Text(
-                            'Testing Master OTP: 123456',
-                            style: TextStyle(
-                              fontWeight: FontWeight.w600,
-                              color: Colors.amber[900],
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 24),
-
                   if (_errorMessage != null) ...[
                     Container(
                       padding: const EdgeInsets.all(12),
                       decoration: BoxDecoration(
                         color: Colors.red[50],
+                        borderRadius: BorderRadius.circular(8),
                         border: Border.all(color: Colors.red[300]!),
-                        borderRadius: BorderRadius.circular(10),
                       ),
                       child: Text(
                         _errorMessage!,
-                        style: const TextStyle(color: Colors.red),
+                        style: const TextStyle(color: Colors.red, fontSize: 13),
                         textAlign: TextAlign.center,
                       ),
                     ),
@@ -225,12 +202,14 @@ class _LoginScreenState extends State<LoginScreen> {
                     controller: _phoneController,
                     keyboardType: TextInputType.phone,
                     maxLength: 10,
-                    enabled: !_otpSent,
+                    enabled: !_otpSent && !_isLoading,
                     decoration: InputDecoration(
-                      labelText: 'Mobile Phone Number',
-                      prefixIcon: const Icon(Icons.phone_android),
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                      prefixText: '+91 ',
+                      labelText: 'Mobile Number',
+                      hintText: 'Enter 10 digit mobile number',
+                      prefixIcon: const Icon(Icons.phone),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
                       counterText: '',
                     ),
                   ),
@@ -241,100 +220,69 @@ class _LoginScreenState extends State<LoginScreen> {
                       controller: _otpController,
                       keyboardType: TextInputType.number,
                       maxLength: 6,
+                      enabled: !_isLoading,
                       decoration: InputDecoration(
-                        labelText: '6-Digit OTP',
+                        labelText: 'Enter OTP',
+                        hintText: '6-digit OTP (Default 123456)',
                         prefixIcon: const Icon(Icons.lock_clock_outlined),
-                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
                         counterText: '',
                       ),
                     ),
                     const SizedBox(height: 16),
                   ],
 
-                  if (!_otpSent)
-                    ElevatedButton(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: primaryColor,
-                        padding: const EdgeInsets.symmetric(vertical: 16),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  ElevatedButton(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: primaryColor,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(vertical: 16),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
                       ),
-                      onPressed: _isLoading ? null : _requestOtp,
-                      child: _isLoading
-                          ? const SizedBox(
-                              height: 20,
-                              width: 20,
-                              child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
-                            )
-                          : const Text(
-                              'GET OTP',
-                              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.white),
-                            ),
-                    )
-                  else
-                    Column(
-                      children: [
-                        SizedBox(
-                          width: double.infinity,
-                          child: ElevatedButton(
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: primaryColor,
-                              padding: const EdgeInsets.symmetric(vertical: 16),
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                            ),
-                            onPressed: _isLoading ? null : _verifyOtpAndLogin,
-                            child: _isLoading
-                                ? const SizedBox(
-                                    height: 20,
-                                    width: 20,
-                                    child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
-                                  )
-                                : const Text(
-                                    'VERIFY & LOGIN',
-                                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.white),
-                                  ),
-                          ),
-                        ),
-                        TextButton(
-                          onPressed: () {
-                            setState(() {
-                              _otpSent = false;
-                              _otpController.clear();
-                              _errorMessage = null;
-                            });
-                          },
-                          child: const Text('Change Phone Number'),
-                        ),
-                      ],
                     ),
-
-                  const SizedBox(height: 24),
-                  const Divider(),
-                  const SizedBox(height: 12),
-
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      const Text("Don't have a partner account? "),
-                      GestureDetector(
-                        onTap: () {
-                          Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (context) => SignupScreen(
-                                initialPhone: _phoneController.text.trim(),
-                              ),
+                    onPressed: _isLoading
+                        ? null
+                        : (_otpSent ? _verifyOtpAndLogin : _requestOtp),
+                    child: _isLoading
+                        ? const SizedBox(
+                            height: 20,
+                            width: 20,
+                            child: CircularProgressIndicator(
+                              color: Colors.white,
+                              strokeWidth: 2,
                             ),
-                          );
-                        },
-                        child: const Text(
-                          'Register Here',
-                          style: TextStyle(
-                            color: primaryColor,
-                            fontWeight: FontWeight.bold,
+                          )
+                        : Text(
+                            _otpSent ? 'VERIFY & LOGIN' : 'GET OTP',
+                            style: const TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                  ),
+                  const SizedBox(height: 16),
+
+                  TextButton(
+                    onPressed: () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (context) => SignupScreen(
+                            initialPhone: _phoneController.text.trim(),
                           ),
                         ),
+                      );
+                    },
+                    child: const Text(
+                      'New Delivery Partner? Register Here',
+                      style: TextStyle(
+                        color: primaryColor,
+                        fontWeight: FontWeight.bold,
                       ),
-                    ],
+                    ),
                   ),
                 ],
               ),

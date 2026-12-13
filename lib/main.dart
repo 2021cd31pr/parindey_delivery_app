@@ -39,19 +39,23 @@ class ParindeyPartnerApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    const primaryGreen = Color(0xFF38B000);
+
     return MaterialApp(
       title: 'Parindey Delivery Partner',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         useMaterial3: true,
         colorScheme: ColorScheme.fromSeed(
-          seedColor: Colors.deepOrange,
-          primary: Colors.deepOrange,
-          secondary: Colors.amber,
+          seedColor: primaryGreen,
+          primary: primaryGreen,
+          secondary: Colors.green[800]!,
         ),
         appBarTheme: const AppBarTheme(
           elevation: 0,
           centerTitle: false,
+          backgroundColor: primaryGreen,
+          foregroundColor: Colors.white,
         ),
         cardTheme: CardThemeData(
           elevation: 2,
