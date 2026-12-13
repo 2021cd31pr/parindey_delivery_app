@@ -9,6 +9,10 @@ class ApiService {
   static const Duration timeoutDuration = Duration(seconds: 15);
   static const Duration receiveTimeout = Duration(seconds: 20);
 
+  static StreamController<Map<String, dynamic>>? _sseController;
+  static String? _activeSsePhone;
+  static bool _isSseActive = false;
+
   // 1. Resolve & rewrite image URLs
   static String resolveImageUrl(String? rawUrl, {int? width}) {
     if (rawUrl == null || rawUrl.trim().isEmpty) return '';
@@ -453,7 +457,7 @@ class ApiService {
     }
   }
 
-  // 5. In-App Notifications & Reconnecting SSE Stream
+  // 5. In-App Notifications & Managed Single-Stream SSE Connection
 
   // GET /api/v1/notifications?recipientType=DELIVERY_PARTNER&recipientId=<phone>
   static Future<List<Map<String, dynamic>>> getNotifications(String phone) async {
@@ -538,10 +542,25 @@ class ApiService {
     }
   }
 
-  // GET /api/v1/notifications/stream?recipientType=DELIVERY_PARTNER&recipientId=<phone> (Reconnecting SSE Stream)
-  static Stream<Map<String, dynamic>> connectNotificationSse(String phone) async* {
+  // Managed single-stream SSE Connection
+  static Stream<Map<String, dynamic>> connectNotificationSse(String phone) {
+    if (_sseController != null && _activeSsePhone == phone && !_sseController!.isClosed) {
+      return _sseController!.stream;
+    }
+
+    _isSseActive = false;
+    _sseController?.close();
+    _sseController = StreamController<Map<String, dynamic>>.broadcast();
+    _activeSsePhone = phone;
+    _isSseActive = true;
+
+    _startSseLoop(phone, _sseController!);
+    return _sseController!.stream;
+  }
+
+  static void _startSseLoop(String phone, StreamController<Map<String, dynamic>> controller) async {
     var attempt = 0;
-    while (true) {
+    while (_isSseActive && !controller.isClosed && _activeSsePhone == phone) {
       final url = Uri.parse('$baseUrl/api/v1/notifications/stream?recipientType=DELIVERY_PARTNER&recipientId=${Uri.encodeQueryComponent(phone)}');
       final client = http.Client();
 
@@ -559,6 +578,11 @@ class ApiService {
           String currentEvent = 'NOTIFICATION';
 
           await for (final line in response.stream.transform(utf8.decoder).transform(const LineSplitter())) {
+            if (!_isSseActive || controller.isClosed || _activeSsePhone != phone) {
+              client.close();
+              return;
+            }
+
             if (line.startsWith('event:')) {
               currentEvent = line.substring(6).trim();
             } else if (line.startsWith('data:')) {
@@ -568,27 +592,38 @@ class ApiService {
                   final json = jsonDecode(dataStr);
                   if (json is Map<String, dynamic>) {
                     json['eventType'] = currentEvent;
-                    yield json;
+                    controller.add(json);
                   } else {
-                    yield {'eventType': currentEvent, 'message': dataStr};
+                    controller.add({'eventType': currentEvent, 'message': dataStr});
                   }
                 } catch (_) {
-                  yield {'eventType': currentEvent, 'message': dataStr};
+                  controller.add({'eventType': currentEvent, 'message': dataStr});
                 }
               }
             }
           }
         }
       } catch (_) {
-        // Stream error -> backoff retry
+        // Retry on error
       } finally {
         client.close();
+      }
+
+      if (!_isSseActive || controller.isClosed || _activeSsePhone != phone) {
+        return;
       }
 
       attempt++;
       final delaySec = (1 << attempt).clamp(2, 30);
       await Future.delayed(Duration(seconds: delaySec));
     }
+  }
+
+  static void stopSse() {
+    _isSseActive = false;
+    _activeSsePhone = null;
+    _sseController?.close();
+    _sseController = null;
   }
 
   // 6. Rider Earnings / Payout Summary
