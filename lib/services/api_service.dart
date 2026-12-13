@@ -165,32 +165,6 @@ class ApiService {
     }
   }
 
-  // POST /api/v1/auth/refresh
-  static Future<bool> refreshToken() async {
-    final prefs = await SharedPreferences.getInstance();
-    final refreshToken = prefs.getString('refreshToken');
-    if (refreshToken == null || refreshToken.isEmpty) return false;
-
-    final url = Uri.parse('$baseUrl/api/v1/auth/refresh');
-    try {
-      final response = await http
-          .post(url, headers: {'Content-Type': 'application/json'}, body: jsonEncode({'refreshToken': refreshToken}))
-          .timeout(timeoutDuration);
-
-      if (response.statusCode >= 200 && response.statusCode < 300) {
-        final data = jsonDecode(response.body);
-        if (data is Map && data.containsKey('accessToken')) {
-          await prefs.setString('accessToken', data['accessToken'].toString());
-          await prefs.setString('auth_token', data['accessToken'].toString());
-          return true;
-        }
-      }
-      return false;
-    } catch (_) {
-      return false;
-    }
-  }
-
   // 3. Rider Profile, Online Toggle & Live GPS
 
   // GET /api/v1/delivery/profile?phone=...
@@ -255,65 +229,69 @@ class ApiService {
 
   // 4. Assigned Orders & Status Progression
 
-  // GET /api/v1/delivery/orders?phone=...&status=...&page=...&size=...
+  // GET /api/v1/delivery/orders?phone=...&page=...&size=...
   static Future<List<OrderModel>?> getAssignedOrders(String phone) async {
-    final orders = <String, OrderModel>{};
+    final ordersMap = <String, OrderModel>{};
     try {
       final headers = await _getHeaders();
       var totalPages = 1;
+
       for (var page = 0; page < totalPages; page++) {
         final uri = Uri.parse('$baseUrl/api/v1/delivery/orders').replace(
           queryParameters: {'phone': phone, 'page': '$page', 'size': '100'},
         );
         final response = await http.get(uri, headers: headers).timeout(receiveTimeout);
-        if (response.statusCode != 200) return null;
+        if (response.statusCode < 200 || response.statusCode >= 300) return null;
+
         final data = jsonDecode(response.body);
-        if (data is! List) return null;
-        for (final row in data.whereType<Map<String, dynamic>>()) {
-          final order = OrderModel.fromJson(row);
-          orders[order.id] = order;
+        List list = [];
+        if (data is List) {
+          list = data;
+        } else if (data is Map && data.containsKey('content') && data['content'] is List) {
+          list = data['content'] as List;
+          totalPages = (data['totalPages'] as num?)?.toInt() ?? 1;
         }
-        totalPages = int.tryParse(response.headers['x-total-pages'] ?? '') ?? 1;
+
+        for (final row in list.whereType<Map<String, dynamic>>()) {
+          final order = OrderModel.fromJson(row);
+          ordersMap[order.id] = order;
+        }
+
+        final headerPages = int.tryParse(response.headers['x-total-pages'] ?? '');
+        if (headerPages != null && headerPages > 0) {
+          totalPages = headerPages;
+        }
       }
-      return orders.values.toList();
+      return ordersMap.values.toList();
     } catch (_) {
       return null;
     }
   }
 
-
   // GET /api/v1/delivery/orders/{orderId}
   static Future<OrderModel?> getOrderDetails(String orderId) async {
     if (orderId.isEmpty) return null;
 
-    final urlsToTry = [
-      Uri.parse('$baseUrl/api/v1/delivery/orders/$orderId'),
-      Uri.parse('$baseUrl/api/v1/orders/$orderId'),
-    ];
-
+    final url = Uri.parse('$baseUrl/api/v1/delivery/orders/$orderId');
     final headers = await _getHeaders();
 
-    for (final url in urlsToTry) {
-      try {
-        final response = await http.get(url, headers: headers).timeout(receiveTimeout);
-        if (response.statusCode >= 200 && response.statusCode < 300) {
-          final decoded = jsonDecode(response.body);
-          Map<String, dynamic> data = {};
-          if (decoded is Map<String, dynamic>) {
-            if (decoded.containsKey('data') && decoded['data'] is Map<String, dynamic>) {
-              data = decoded['data'] as Map<String, dynamic>;
-            } else {
-              data = decoded;
-            }
-          } else if (decoded is List && decoded.isNotEmpty && decoded.first is Map<String, dynamic>) {
-            data = decoded.first as Map<String, dynamic>;
-          }
-          if (data.isNotEmpty) {
-            return OrderModel.fromJson(data);
+    try {
+      final response = await http.get(url, headers: headers).timeout(receiveTimeout);
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        final decoded = jsonDecode(response.body);
+        Map<String, dynamic> data = {};
+        if (decoded is Map<String, dynamic>) {
+          if (decoded.containsKey('data') && decoded['data'] is Map<String, dynamic>) {
+            data = decoded['data'] as Map<String, dynamic>;
+          } else {
+            data = decoded;
           }
         }
-      } catch (_) {}
-    }
+        if (data.isNotEmpty) {
+          return OrderModel.fromJson(data);
+        }
+      }
+    } catch (_) {}
     return null;
   }
 
@@ -338,7 +316,7 @@ class ApiService {
         return {
           'success': true,
           'order': order,
-          'message': 'Delivery accepted! Head to the restaurant for pickup.',
+          'message': 'Delivery accepted! Proceed to restaurant for pickup.',
         };
       }
       String msg = 'Could not accept order (HTTP ${response.statusCode})';
@@ -382,9 +360,7 @@ class ApiService {
       if (response.statusCode >= 200 && response.statusCode < 300) {
         return {
           'success': true,
-          'message': reason == 'TIMEOUT_60S'
-              ? 'Offer expired after 60s and returned to Admin.'
-              : 'Delivery offer declined.',
+          'message': 'Delivery offer declined.',
         };
       }
       String msg = 'Could not decline order (HTTP ${response.statusCode})';
@@ -403,25 +379,31 @@ class ApiService {
       return {'success': false, 'message': 'Network error declining order: $e'};
     }
   }
+
+  // POST /api/v1/delivery/orders/{orderId}/verify-delivery-otp
   static Future<Map<String, dynamic>> verifyDeliveryOtp(String orderId, String otp) async {
+    final url = Uri.parse('$baseUrl/api/v1/delivery/orders/$orderId/verify-delivery-otp');
     try {
-      final response = await http.post(
-        Uri.parse('$baseUrl/api/v1/delivery/orders/$orderId/verify-delivery-otp'),
-        headers: await _getHeaders(),
-        body: jsonEncode({'otp': otp}),
-      ).timeout(timeoutDuration);
-      final data = jsonDecode(response.body) as Map<String, dynamic>;
-      return {
-        ...data,
-        'success': response.statusCode == 200,
-        if (response.statusCode != 200)
-          'message': data['message'] ?? 'Could not verify the delivery OTP.',
-      };
-    } catch (_) {
-      return {'success': false, 'message': 'Could not verify the OTP. Check your connection and try again.'};
+      final headers = await _getHeaders();
+      final response = await http
+          .post(url, headers: headers, body: jsonEncode({'otp': otp, 'deliveryOtp': otp}))
+          .timeout(timeoutDuration);
+
+      final data = jsonDecode(response.body);
+      final isSuccess = response.statusCode >= 200 && response.statusCode < 300;
+
+      if (data is Map<String, dynamic>) {
+        return {
+          ...data,
+          'success': isSuccess,
+          if (!isSuccess) 'message': data['message'] ?? data['error'] ?? 'Invalid 4-digit Delivery OTP',
+        };
+      }
+      return {'success': isSuccess, 'data': data};
+    } catch (e) {
+      return {'success': false, 'message': 'Network error verifying OTP: $e'};
     }
   }
-
 
   // PATCH /api/v1/delivery/orders/{orderId}/status
   static Future<Map<String, dynamic>> updateOrderStatus(
@@ -429,64 +411,49 @@ class ApiService {
     String status, {
     String? otp,
     bool paymentCollected = false,
-    String? restaurantId,
   }) async {
     if (orderId.isEmpty) {
       return {'success': false, 'message': 'Invalid Order ID'};
     }
 
+    final url = Uri.parse('$baseUrl/api/v1/delivery/orders/$orderId/status');
     final headers = await _getHeaders();
-
-    final urlsToTry = [
-      Uri.parse('$baseUrl/api/v1/delivery/orders/$orderId/status'),
-      Uri.parse('$baseUrl/api/v1/orders/$orderId/status'),
-      if (restaurantId != null && restaurantId.isNotEmpty)
-        Uri.parse('$baseUrl/api/v1/restaurants/$restaurantId/orders/$orderId/status'),
-    ];
 
     final Map<String, dynamic> payload = {
       'status': status,
       if (paymentCollected) 'paymentCollected': true,
+      if (otp != null && otp.trim().isNotEmpty) ...{
+        'otp': otp.trim(),
+        'deliveryOtp': otp.trim(),
+      },
     };
-    if (otp != null && otp.trim().isNotEmpty) {
-      payload['otp'] = otp.trim();
-      payload['deliveryOtp'] = otp.trim();
-    }
 
-    final body = jsonEncode(payload);
-
-    for (final url in urlsToTry) {
+    try {
+      final response = await http.patch(url, headers: headers, body: jsonEncode(payload)).timeout(timeoutDuration);
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        return {
+          'success': true,
+          'message': 'Order status updated to ${status == "DELIVERED" ? "Delivered" : status} successfully!',
+        };
+      }
+      String msg = 'Failed to update order status';
       try {
-        final response = await http.patch(url, headers: headers, body: body).timeout(timeoutDuration);
-        if (response.statusCode >= 200 && response.statusCode < 300) {
-          return {
-            'success': true,
-            'message': 'Order marked as ${status == "DELIVERED" ? "Delivered" : status} successfully!',
-          };
-        } else if (response.statusCode != 404) {
-          try {
-            final data = jsonDecode(response.body);
-            final msg = data['message'] ?? data['error'] ?? 'Failed to update order status';
-            return {
-              'success': false,
-              'message': msg.toString(),
-              'statusCode': response.statusCode,
-            };
-          } catch (_) {
-            return {
-              'success': false,
-              'message': 'Failed to update order status (HTTP ${response.statusCode})',
-              'statusCode': response.statusCode,
-            };
-          }
+        final data = jsonDecode(response.body);
+        if (data is Map) {
+          msg = (data['message'] ?? data['error'] ?? msg).toString();
         }
       } catch (_) {}
+      return {
+        'success': false,
+        'statusCode': response.statusCode,
+        'message': msg,
+      };
+    } catch (e) {
+      return {'success': false, 'message': 'Network error updating status: $e'};
     }
-
-    return {'success': false, 'message': 'Failed to update order status. Please check your network connection.'};
   }
 
-  // 5. In-App Notifications & SSE Stream
+  // 5. In-App Notifications & Reconnecting SSE Stream
 
   // GET /api/v1/notifications?recipientType=DELIVERY_PARTNER&recipientId=<phone>
   static Future<List<Map<String, dynamic>>> getNotifications(String phone) async {
@@ -571,62 +538,60 @@ class ApiService {
     }
   }
 
-  // DELETE /api/v1/notifications/fcm-token?fcmToken=...
-  static Future<bool> unregisterFcmToken(String fcmToken) async {
-    final url = Uri.parse('$baseUrl/api/v1/notifications/fcm-token?fcmToken=$fcmToken');
-    try {
-      final headers = await _getHeaders();
-      final response = await http.delete(url, headers: headers).timeout(timeoutDuration);
-      return response.statusCode >= 200 && response.statusCode < 300;
-    } catch (_) {
-      return false;
-    }
-  }
-
-  // GET /api/v1/notifications/stream?recipientType=DELIVERY_PARTNER&recipientId=<phone> (SSE Stream)
+  // GET /api/v1/notifications/stream?recipientType=DELIVERY_PARTNER&recipientId=<phone> (Reconnecting SSE Stream)
   static Stream<Map<String, dynamic>> connectNotificationSse(String phone) async* {
-    final url = Uri.parse('$baseUrl/api/v1/notifications/stream?recipientType=DELIVERY_PARTNER&recipientId=${Uri.encodeQueryComponent(phone)}');
-    final client = http.Client();
+    var attempt = 0;
+    while (true) {
+      final url = Uri.parse('$baseUrl/api/v1/notifications/stream?recipientType=DELIVERY_PARTNER&recipientId=${Uri.encodeQueryComponent(phone)}');
+      final client = http.Client();
 
-    try {
-      final headers = await _getHeaders();
-      headers['Accept'] = 'text/event-stream';
+      try {
+        final headers = await _getHeaders();
+        headers['Accept'] = 'text/event-stream';
 
-      final request = http.Request('GET', url);
-      request.headers.addAll(headers);
+        final request = http.Request('GET', url);
+        request.headers.addAll(headers);
 
-      final response = await client.send(request);
+        final response = await client.send(request);
 
-      if (response.statusCode >= 200 && response.statusCode < 300) {
-        String currentEvent = 'NOTIFICATION';
+        if (response.statusCode >= 200 && response.statusCode < 300) {
+          attempt = 0;
+          String currentEvent = 'NOTIFICATION';
 
-        await for (final line in response.stream.transform(utf8.decoder).transform(const LineSplitter())) {
-          if (line.startsWith('event:')) {
-            currentEvent = line.substring(6).trim();
-          } else if (line.startsWith('data:')) {
-            final dataStr = line.substring(5).trim();
-            if (dataStr.isNotEmpty) {
-              try {
-                final json = jsonDecode(dataStr);
-                if (json is Map<String, dynamic>) {
-                  json['eventType'] = currentEvent;
-                  yield json;
+          await for (final line in response.stream.transform(utf8.decoder).transform(const LineSplitter())) {
+            if (line.startsWith('event:')) {
+              currentEvent = line.substring(6).trim();
+            } else if (line.startsWith('data:')) {
+              final dataStr = line.substring(5).trim();
+              if (dataStr.isNotEmpty) {
+                try {
+                  final json = jsonDecode(dataStr);
+                  if (json is Map<String, dynamic>) {
+                    json['eventType'] = currentEvent;
+                    yield json;
+                  } else {
+                    yield {'eventType': currentEvent, 'message': dataStr};
+                  }
+                } catch (_) {
+                  yield {'eventType': currentEvent, 'message': dataStr};
                 }
-              } catch (_) {
-                yield {'eventType': currentEvent, 'message': dataStr};
               }
             }
           }
         }
+      } catch (_) {
+        // Stream error -> backoff retry
+      } finally {
+        client.close();
       }
-    } catch (_) {
-      // Reconnect/stream closed
-    } finally {
-      client.close();
+
+      attempt++;
+      final delaySec = (1 << attempt).clamp(2, 30);
+      await Future.delayed(Duration(seconds: delaySec));
     }
   }
 
-  // 6. Rider Earnings / Payout History
+  // 6. Rider Earnings / Payout Summary
 
   // GET /api/v1/admin/accounting/riders/by-phone?phone=<riderPhone>
   static Future<Map<String, dynamic>?> getRiderEarningsByPhone(String phone) async {
@@ -653,22 +618,6 @@ class ApiService {
     }
   }
 
-  // GET /api/v1/admin/delivery-partners/{partnerId}/accounting
-  static Future<Map<String, dynamic>?> getPartnerEarnings(String partnerId) async {
-    final url = Uri.parse('$baseUrl/api/v1/admin/delivery-partners/$partnerId/accounting');
-    try {
-      final headers = await _getHeaders();
-      final response = await http.get(url, headers: headers).timeout(receiveTimeout);
-      if (response.statusCode >= 200 && response.statusCode < 300) {
-        final decoded = jsonDecode(response.body);
-        return decoded is Map<String, dynamic> ? decoded : null;
-      }
-      return null;
-    } catch (_) {
-      return null;
-    }
-  }
-
   // 7. Cities
 
   // GET /api/cities
@@ -687,19 +636,9 @@ class ApiService {
         }
         return dynamicList.whereType<Map<String, dynamic>>().map((item) => CityModel.fromJson(item)).toList();
       }
-      return _fallbackCities();
+      return [];
     } catch (_) {
-      return _fallbackCities();
+      return [];
     }
-  }
-
-  static List<CityModel> _fallbackCities() {
-    return [
-      CityModel(id: 1, name: 'Mumbai', state: 'Maharashtra'),
-      CityModel(id: 2, name: 'Delhi', state: 'Delhi'),
-      CityModel(id: 3, name: 'Bengaluru', state: 'Karnataka'),
-      CityModel(id: 4, name: 'Hyderabad', state: 'Telangana'),
-      CityModel(id: 5, name: 'Pune', state: 'Maharashtra'),
-    ];
   }
 }

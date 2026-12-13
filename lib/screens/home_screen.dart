@@ -34,6 +34,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
 
   // 30-second DB-Synced Offer Countdown State
   Timer? _offerCountdownTimer;
+  Timer? _fallbackRefreshTimer;
   final Map<String, DateTime> _offerReceivedTimeMap = {};
   final Set<String> _processingOfferIds = {};
   final Set<String> _autoDeclinedIds = {};
@@ -63,6 +64,18 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
     _initGpsTracking();
     _initNotifications();
     _startOfferCountdownTicker();
+    _startFallbackRefreshTimer();
+  }
+
+  void _startFallbackRefreshTimer() {
+    _fallbackRefreshTimer?.cancel();
+    _fallbackRefreshTimer = Timer.periodic(const Duration(seconds: 25), (_) {
+      if (mounted && _isAvailable) {
+        _fetchOrders(force: false);
+        _loadPartnerInfo();
+        _fetchUnreadCount();
+      }
+    });
   }
 
   @override
@@ -82,6 +95,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
     _locationTimer?.cancel();
     _positionStreamSubscription?.cancel();
     _offerCountdownTimer?.cancel();
+    _fallbackRefreshTimer?.cancel();
     _sseSubscription?.cancel();
     _fcmSubscription?.cancel();
     super.dispose();
@@ -102,9 +116,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
       }
       _offerReceivedTimeMap[order.id] = receivedAt;
     }
-    final elapsed = DateTime.now().difference(receivedAt).inSeconds;
-    final remaining = 30 - elapsed;
-    return remaining > 0 ? remaining : 0;
+    return order.calculateRemainingSeconds(receivedAt);
   }
 
   void _startOfferCountdownTicker() {
@@ -114,9 +126,14 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
       final pending = _pendingAcceptanceOrders;
       if (pending.isEmpty) return;
 
+      _checkAndShowNewOrderBottomSheet();
+
       for (final order in pending) {
         final rem = _getRemainingOfferSeconds(order);
         if (rem <= 0 && !_autoDeclinedIds.contains(order.id) && !_processingOfferIds.contains(order.id)) {
+          if (_activeBottomSheetOrderId == order.id && Navigator.canPop(context)) {
+            Navigator.pop(context);
+          }
           _handleDeclineOffer(order, isTimeout: true);
         }
       }
@@ -206,10 +223,16 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
     _sseSubscription?.cancel();
     _sseSubscription = ApiService.connectNotificationSse(widget.phone).listen((data) {
       final eventType = data['eventType']?.toString().toUpperCase() ?? '';
-      if (eventType == 'PING' || eventType == 'HEARTBEAT' || eventType == 'KEEP_ALIVE' || eventType == 'INIT') {
+      if (eventType == 'PING' || eventType == 'HEARTBEAT' || eventType == 'KEEP_ALIVE') {
         return;
       }
-      if (mounted) {
+      if (eventType == 'INIT' || eventType == 'NOTIFICATION' || eventType == 'RIDER_DATA_CHANGED') {
+        if (mounted) {
+          _fetchUnreadCount();
+          _fetchOrders(force: true);
+          _loadPartnerInfo();
+        }
+      } else if (mounted) {
         _fetchUnreadCount();
         _fetchOrders(force: false);
         _loadPartnerInfo();
@@ -305,43 +328,48 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
     final fetchedOrders = await ApiService.getAssignedOrders(widget.phone);
     if (!mounted) return;
 
-    final orders = fetchedOrders ?? <OrderModel>[];
+    if (fetchedOrders != null) {
+      final orders = fetchedOrders;
 
-    final fetchedIds = orders.map((o) => o.id).toSet();
-    _autoDeclinedIds.removeWhere((id) => !fetchedIds.contains(id));
-    _offerReceivedTimeMap.removeWhere((id, _) => !fetchedIds.contains(id));
+      final fetchedIds = orders.map((o) => o.id).toSet();
+      _autoDeclinedIds.removeWhere((id) => !fetchedIds.contains(id));
+      _offerReceivedTimeMap.removeWhere((id, _) => !fetchedIds.contains(id));
 
-    for (final o in orders) {
-      if (o.isPendingAcceptance && !_offerReceivedTimeMap.containsKey(o.id)) {
-        if (o.createdAt.isNotEmpty) {
-          try {
-            _offerReceivedTimeMap[o.id] = DateTime.parse(o.createdAt).toLocal();
-          } catch (_) {
+      for (final o in orders) {
+        if (o.isPendingAcceptance && !_offerReceivedTimeMap.containsKey(o.id)) {
+          if (o.createdAt.isNotEmpty) {
+            try {
+              _offerReceivedTimeMap[o.id] = DateTime.parse(o.createdAt).toLocal();
+            } catch (_) {
+              _offerReceivedTimeMap[o.id] = DateTime.now();
+            }
+          } else {
             _offerReceivedTimeMap[o.id] = DateTime.now();
           }
-        } else {
-          _offerReceivedTimeMap[o.id] = DateTime.now();
         }
       }
-    }
 
-    setState(() {
-      _orders = orders;
-      _isLoadingOrders = false;
-    });
+      setState(() {
+        _orders = orders;
+        _isLoadingOrders = false;
+      });
 
-    _checkAndShowNewOrderBottomSheet();
+      _checkAndShowNewOrderBottomSheet();
 
-    final syncCandidates = orders
-        .where((o) => !_autoDeclinedIds.contains(o.id) && !_processingOfferIds.contains(o.id))
-        .toList();
-    await NotificationService.syncPendingOffers(syncCandidates);
+      final syncCandidates = orders
+          .where((o) => !_autoDeclinedIds.contains(o.id) && !_processingOfferIds.contains(o.id))
+          .toList();
+      await NotificationService.syncPendingOffers(syncCandidates);
 
-    for (final o in syncCandidates) {
-      final rem = _getRemainingOfferSeconds(o);
-      if (o.isPendingAcceptance && rem <= 0) {
-        _handleDeclineOffer(o, isTimeout: true);
+      for (final o in syncCandidates) {
+        final rem = _getRemainingOfferSeconds(o);
+        if (o.isPendingAcceptance && rem <= 0) {
+          _handleDeclineOffer(o, isTimeout: true);
+        }
       }
+    } else if (_orders.isNotEmpty) {
+      // Retain last successful data on network error
+      setState(() => _isLoadingOrders = false);
     }
   }
 

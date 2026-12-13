@@ -156,6 +156,7 @@ class OrderModel {
   final String paymentStatus;
   final String createdAt;
   final List<OrderItemModel> items;
+  final int _remainingOfferSecondsOverride;
   final bool _isPendingAcceptanceOverride;
 
   OrderModel({
@@ -188,6 +189,7 @@ class OrderModel {
     int remainingOfferSeconds = -1,
     bool isPendingAcceptance = false,
   })  : _clockOffset = clockOffset,
+        _remainingOfferSecondsOverride = remainingOfferSeconds,
         _isPendingAcceptanceOverride = isPendingAcceptance;
 
   bool get isPendingAcceptance {
@@ -196,15 +198,43 @@ class OrderModel {
     return s == 'ASSIGNED' || s == 'RIDER_ASSIGNED' || s == 'OFFERED';
   }
 
-  bool get hasTimedOffer => isPendingAcceptance && riderOfferExpiresAt != null;
+  bool get hasTimedOffer => isPendingAcceptance;
 
   int get remainingOfferSeconds {
-    if (!hasTimedOffer) return 0;
-    final now = DateTime.now().millisecondsSinceEpoch + _clockOffset;
-    final remaining = riderOfferExpiresAt!.millisecondsSinceEpoch - now;
-    return remaining > 0 ? (remaining / 1000).ceil() : 0;
+    if (_remainingOfferSecondsOverride >= 0) return _remainingOfferSecondsOverride;
+    if (!isPendingAcceptance) return 0;
+
+    if (riderOfferExpiresAt != null) {
+      final now = DateTime.now().millisecondsSinceEpoch + _clockOffset;
+      final remaining = riderOfferExpiresAt!.millisecondsSinceEpoch - now;
+      return remaining > 0 ? (remaining / 1000).ceil() : 0;
+    }
+
+    if (createdAt.isNotEmpty) {
+      try {
+        final created = DateTime.parse(createdAt).toLocal();
+        final elapsed = DateTime.now().difference(created).inSeconds;
+        final rem = 60 - elapsed;
+        return rem > 0 ? rem : 0;
+      } catch (_) {}
+    }
+
+    return 60;
   }
 
+  int calculateRemainingSeconds(DateTime? receivedAt) {
+    if (!isPendingAcceptance) return 0;
+    if (_remainingOfferSecondsOverride >= 0) return _remainingOfferSecondsOverride;
+    if (riderOfferExpiresAt != null) {
+      final now = DateTime.now().millisecondsSinceEpoch + _clockOffset;
+      final remaining = riderOfferExpiresAt!.millisecondsSinceEpoch - now;
+      return remaining > 0 ? (remaining / 1000).ceil() : 0;
+    }
+    if (receivedAt == null) return 60;
+    final elapsed = DateTime.now().difference(receivedAt).inSeconds;
+    final rem = 60 - elapsed;
+    return rem > 0 ? rem : 0;
+  }
 
   static double? _parseCoord(dynamic value) {
     if (value == null) return null;
@@ -329,6 +359,17 @@ class OrderModel {
       amount = double.tryParse(json['totalPrice'].toString()) ?? 0.0;
     }
 
+    double? parsedRiderPay;
+    if (json['riderPayout'] != null) {
+      parsedRiderPay = double.tryParse(json['riderPayout'].toString());
+    } else if (json['riderPay'] != null) {
+      parsedRiderPay = double.tryParse(json['riderPay'].toString());
+    } else if (json['deliveryFee'] != null) {
+      parsedRiderPay = double.tryParse(json['deliveryFee'].toString());
+    } else if (json['riderEarnings'] != null) {
+      parsedRiderPay = double.tryParse(json['riderEarnings'].toString());
+    }
+
     final serverTime = (json['serverTimeEpochMs'] as num?)?.toInt();
 
     return OrderModel(
@@ -348,8 +389,8 @@ class OrderModel {
       restaurantLongitude: restLng,
       status: json['status']?.toString() ?? json['orderStatus']?.toString() ?? 'PENDING',
       totalAmount: amount,
-      riderPay: (json['riderPayout'] as num?)?.toDouble(),
-      riderOfferExpiresAt: DateTime.tryParse(json['riderOfferExpiresAt']?.toString() ?? ''),
+      riderPay: parsedRiderPay,
+      riderOfferExpiresAt: DateTime.tryParse(json['riderOfferExpiresAt']?.toString() ?? json['offerExpiresAt']?.toString() ?? ''),
       clockOffset: serverTime == null ? 0 : serverTime - DateTime.now().millisecondsSinceEpoch,
       pickupDistanceKm: (json['pickupDistanceKm'] as num?)?.toDouble(),
       dropDistanceKm: (json['dropDistanceKm'] as num?)?.toDouble(),
@@ -379,7 +420,7 @@ class OrderModel {
       'restaurantLongitude': restaurantLongitude,
       'status': status,
       'totalAmount': totalAmount,
-      'riderPay': riderPay,
+      if (riderPay != null) 'riderPay': riderPay,
       'paymentMethod': paymentMethod,
       'paymentStatus': paymentStatus,
       'createdAt': createdAt,
