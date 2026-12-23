@@ -9,6 +9,15 @@ class ApiService {
   static const Duration timeoutDuration = Duration(seconds: 15);
   static const Duration receiveTimeout = Duration(seconds: 20);
 
+  static String _errorMessage(dynamic data, String fallback) {
+    if (data is! Map) return fallback;
+    final details = data['details'];
+    if (details is Map && details.isNotEmpty) {
+      return details.entries.map((entry) => '${entry.key}: ${entry.value}').join('; ');
+    }
+    return (data['message'] ?? data['error'] ?? fallback).toString();
+  }
+
   static Future<Map<String, dynamic>> getCodWallet() async {
     final response = await http.get(
       Uri.parse('$baseUrl/api/v1/delivery/wallet'),
@@ -139,7 +148,7 @@ class ApiService {
       final data = jsonDecode(response.body);
       return {
         'success': response.statusCode >= 200 && response.statusCode < 300,
-        'message': data is Map ? (data['message'] ?? data['error'] ?? 'Could not send code.') : 'Could not send code.',
+        'message': _errorMessage(data, 'Could not send code.'),
       };
     } catch (e) {
       return {'success': false, 'message': 'Network error: $e'};
@@ -167,7 +176,7 @@ class ApiService {
     };
 
     try {
-      final headers = await _getHeaders();
+      const headers = {'Content-Type': 'application/json', 'Accept': 'application/json'};
       final response = await http
           .post(url, headers: headers, body: jsonEncode(payload))
           .timeout(timeoutDuration);
@@ -192,7 +201,7 @@ class ApiService {
       } else {
         return {
           'success': false,
-          'message': data is Map ? (data['message'] ?? data['error'] ?? 'Registration failed.') : 'Registration failed.',
+          'message': _errorMessage(data, 'Registration failed.'),
         };
       }
     } catch (e) {
