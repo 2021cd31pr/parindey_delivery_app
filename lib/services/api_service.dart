@@ -66,22 +66,27 @@ class ApiService {
     }
   }
 
-  // POST /api/v1/delivery/signup/send-otp (Optional, defaults to standard OTP if 404)
+  // POST /api/v1/auth/signup/send-otp
   static Future<Map<String, dynamic>> sendSignupOtp(String phone) async {
     try {
-      final headers = await _getHeaders();
-      final url = Uri.parse('$baseUrl/api/v1/delivery/signup/send-otp');
-      var response = await http.post(url, headers: headers, body: jsonEncode({'phone': phone})).timeout(timeoutDuration);
+      final headers = {'Content-Type': 'application/json', 'Accept': 'application/json'};
+      final url = Uri.parse('$baseUrl/api/v1/auth/signup/send-otp');
+      final response = await http.post(url, headers: headers, body: jsonEncode({'phone': phone})).timeout(timeoutDuration);
       
-      // Fallback to regular send-otp if specialized signup endpoint doesn't exist
-      if (response.statusCode == 404) {
-        response = await http.post(Uri.parse('$baseUrl/api/v1/delivery/send-otp'), headers: headers, body: jsonEncode({'phone': phone})).timeout(timeoutDuration);
-      }
-
       final data = jsonDecode(response.body);
+      
+      String msg = 'OTP sent';
+      if (data is Map) {
+        if (data['details'] != null && data['details'] is Map && (data['details'] as Map).isNotEmpty) {
+          msg = (data['details'] as Map).values.first.toString();
+        } else {
+          msg = (data['message'] ?? data['error'] ?? 'OTP sent').toString();
+        }
+      }
+      
       return {
         'success': response.statusCode >= 200 && response.statusCode < 300,
-        'message': data is Map ? (data['message'] ?? 'OTP sent') : 'OTP sent',
+        'message': msg,
       };
     } catch (e) {
       return {'success': false, 'message': 'Network timeout or error: $e'};
