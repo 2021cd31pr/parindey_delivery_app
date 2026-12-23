@@ -233,37 +233,56 @@ class ApiService {
 
   // 4. Assigned Orders & Status Progression
 
-  // GET /api/v1/delivery/orders?phone=...&page=...&size=...
+  // GET /api/v1/delivery/orders?phone=...&page=...&size=... (Parallel multi-page fetch)
   static Future<List<OrderModel>?> getAssignedOrders(String phone) async {
     final ordersMap = <String, OrderModel>{};
     try {
       final headers = await _getHeaders();
-      var totalPages = 1;
+      final firstUri = Uri.parse('$baseUrl/api/v1/delivery/orders').replace(
+        queryParameters: {'phone': phone, 'page': '0', 'size': '100'},
+      );
+      final response = await http.get(firstUri, headers: headers).timeout(receiveTimeout);
+      if (response.statusCode < 200 || response.statusCode >= 300) return null;
 
-      for (var page = 0; page < totalPages; page++) {
-        final uri = Uri.parse('$baseUrl/api/v1/delivery/orders').replace(
-          queryParameters: {'phone': phone, 'page': '$page', 'size': '100'},
-        );
-        final response = await http.get(uri, headers: headers).timeout(receiveTimeout);
-        if (response.statusCode < 200 || response.statusCode >= 300) return null;
+      final data = jsonDecode(response.body);
+      List list = [];
+      int totalPages = 1;
 
-        final data = jsonDecode(response.body);
-        List list = [];
-        if (data is List) {
-          list = data;
-        } else if (data is Map && data.containsKey('content') && data['content'] is List) {
-          list = data['content'] as List;
-          totalPages = (data['totalPages'] as num?)?.toInt() ?? 1;
+      if (data is List) {
+        list = data;
+      } else if (data is Map && data.containsKey('content') && data['content'] is List) {
+        list = data['content'] as List;
+        totalPages = (data['totalPages'] as num?)?.toInt() ?? 1;
+      }
+
+      for (final row in list.whereType<Map<String, dynamic>>()) {
+        final order = OrderModel.fromJson(row);
+        ordersMap[order.id] = order;
+      }
+
+      final headerPages = int.tryParse(response.headers['x-total-pages'] ?? '');
+      if (headerPages != null && headerPages > 0) {
+        totalPages = headerPages;
+      }
+
+      if (totalPages > 1) {
+        final futures = <Future<http.Response>>[];
+        for (var page = 1; page < totalPages && page < 5; page++) {
+          final uri = Uri.parse('$baseUrl/api/v1/delivery/orders').replace(
+            queryParameters: {'phone': phone, 'page': '$page', 'size': '100'},
+          );
+          futures.add(http.get(uri, headers: headers).timeout(receiveTimeout));
         }
-
-        for (final row in list.whereType<Map<String, dynamic>>()) {
-          final order = OrderModel.fromJson(row);
-          ordersMap[order.id] = order;
-        }
-
-        final headerPages = int.tryParse(response.headers['x-total-pages'] ?? '');
-        if (headerPages != null && headerPages > 0) {
-          totalPages = headerPages;
+        final responses = await Future.wait(futures);
+        for (final res in responses) {
+          if (res.statusCode >= 200 && res.statusCode < 300) {
+            final pageData = jsonDecode(res.body);
+            List pageList = pageData is List ? pageData : (pageData['content'] ?? []);
+            for (final row in pageList.whereType<Map<String, dynamic>>()) {
+              final order = OrderModel.fromJson(row);
+              ordersMap[order.id] = order;
+            }
+          }
         }
       }
       return ordersMap.values.toList();
