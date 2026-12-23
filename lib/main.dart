@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'screens/home_screen.dart';
@@ -5,26 +6,35 @@ import 'screens/login_screen.dart';
 import 'services/notification_service.dart';
 
 void main() async {
-  WidgetsFlutterBinding.ensureInitialized();
+  runZonedGuarded(() async {
+    WidgetsFlutterBinding.ensureInitialized();
 
-  try {
-    await NotificationService.initialize();
-  } catch (e) {
-    debugPrint('NotificationService initialize non-fatal error: $e');
-  }
+    FlutterError.onError = (FlutterErrorDetails details) {
+      FlutterError.presentError(details);
+      debugPrint('Uncaught Flutter Error: ${details.exception}');
+    };
 
-  String? partnerPhone;
-  try {
-    final prefs = await SharedPreferences.getInstance();
-    partnerPhone = prefs.getString('partner_phone');
-  } catch (e) {
-    debugPrint('SharedPreferences read error: $e');
-  }
+    try {
+      await NotificationService.initialize();
+    } catch (e) {
+      debugPrint('NotificationService initialize non-fatal error: $e');
+    }
 
-  runApp(ParindeyPartnerApp(
-    isLoggedIn: partnerPhone != null && partnerPhone.isNotEmpty,
-    phone: partnerPhone ?? '',
-  ));
+    String? partnerPhone;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      partnerPhone = prefs.getString('partner_phone');
+    } catch (e) {
+      debugPrint('SharedPreferences read error: $e');
+    }
+
+    runApp(ParindeyPartnerApp(
+      isLoggedIn: partnerPhone != null && partnerPhone.isNotEmpty,
+      phone: partnerPhone ?? '',
+    ));
+  }, (error, stack) {
+    debugPrint('Uncaught Async Error: $error\n$stack');
+  });
 }
 
 class ParindeyPartnerApp extends StatelessWidget {

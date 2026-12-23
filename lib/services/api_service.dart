@@ -458,17 +458,6 @@ class ApiService {
     }
   }
 
-  static Future<bool> startPickupNavigation(String orderId) async {
-    final url = Uri.parse('$baseUrl/api/v1/delivery/orders/$orderId/start-pickup');
-    try {
-      final response = await http.post(url, headers: await _getHeaders())
-          .timeout(timeoutDuration);
-      return response.statusCode >= 200 && response.statusCode < 300;
-    } catch (_) {
-      return false;
-    }
-  }
-
   // PATCH /api/v1/delivery/orders/{orderId}/status
   static Future<Map<String, dynamic>> updateOrderStatus(
     String orderId,
@@ -652,12 +641,18 @@ class ApiService {
                   final json = jsonDecode(dataStr);
                   if (json is Map<String, dynamic>) {
                     json['eventType'] = currentEvent;
-                    controller.add(json);
+                    if (!controller.isClosed) {
+                      controller.add(json);
+                    }
                   } else {
-                    controller.add({'eventType': currentEvent, 'message': dataStr});
+                    if (!controller.isClosed) {
+                      controller.add({'eventType': currentEvent, 'message': dataStr});
+                    }
                   }
                 } catch (_) {
-                  controller.add({'eventType': currentEvent, 'message': dataStr});
+                  if (!controller.isClosed) {
+                    controller.add({'eventType': currentEvent, 'message': dataStr});
+                  }
                 }
               }
             }
