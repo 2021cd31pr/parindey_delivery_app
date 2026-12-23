@@ -526,7 +526,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                                   : 'Waiting for Customer UPI Payment...',
                               style: TextStyle(
                                 fontWeight: FontWeight.bold,
-                                color: paymentStatus == 'PAID' ? Colors.green[800] : Colors.orange[800],
+                                color: paymentStatus == 'PAID' ? const Color(0xFFE66D00) : Colors.orange[800],
                               ),
                             ),
                           ],
@@ -601,7 +601,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                   // Mark Delivered Button
                   ElevatedButton(
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: Colors.green[700],
+                      backgroundColor: const Color(0xFFFF7A00),
                       padding: const EdgeInsets.symmetric(vertical: 16),
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                     ),
@@ -731,10 +731,10 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
   Color _getStatusColor(String status) {
     switch (status.toUpperCase()) {
       case 'OUT_FOR_DELIVERY':
-        return Colors.green[800]!;
+        return const Color(0xFFE66D00)!;
       case 'DELIVERED':
       case 'COMPLETED':
-        return Colors.green[700]!;
+        return const Color(0xFFFF7A00)!;
       case 'ASSIGNED':
       case 'ACCEPTED':
         return Colors.blue[700]!;
@@ -754,7 +754,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
         (_order!.status.toUpperCase() == 'DELIVERED' || _order!.status.toUpperCase() == 'COMPLETED');
 
     return Scaffold(
-      backgroundColor: Colors.grey[100],
+      backgroundColor: const Color(0xFFFFF9F2),
       appBar: AppBar(
         title: Text(_order != null ? 'Order #${_order!.orderNumber}' : 'Order Details'),
         backgroundColor: primaryColor,
@@ -1122,7 +1122,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                                   Expanded(
                                     child: ElevatedButton.icon(
                                       style: ElevatedButton.styleFrom(
-                                        backgroundColor: Colors.green[700],
+                                        backgroundColor: const Color(0xFFFF7A00),
                                         foregroundColor: Colors.white,
                                         padding: const EdgeInsets.symmetric(vertical: 14),
                                       ),
@@ -1179,7 +1179,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
 
                         ElevatedButton.icon(
                           style: ElevatedButton.styleFrom(
-                            backgroundColor: Colors.green[700],
+                            backgroundColor: const Color(0xFFFF7A00),
                             foregroundColor: Colors.white,
                             padding: const EdgeInsets.symmetric(vertical: 16),
                             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),

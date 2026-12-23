@@ -94,7 +94,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final String floatingCash = ((_unsettledPaise ?? 0) / 100.0).toStringAsFixed(2);
 
     return Scaffold(
-      backgroundColor: Colors.grey[100],
+      backgroundColor: const Color(0xFFFFF9F2),
       appBar: AppBar(
         title: const Text('Rider Profile', style: TextStyle(fontWeight: FontWeight.bold)),
         backgroundColor: headerGreen,
@@ -163,12 +163,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             Container(
                               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
                               decoration: BoxDecoration(
-                                color: Colors.amber,
+                                color: const Color(0xFFF5A623),
                                 borderRadius: BorderRadius.circular(20),
                               ),
                               child: Row(
                                 children: [
-                                  const Icon(Icons.star_rounded, color: Colors.black, size: 16),
+                                  const Icon(Icons.star_rounded, color: Color(0xFF0B192C), size: 16),
                                   const SizedBox(width: 4),
                                   Text(
                                     '${ratingVal.toStringAsFixed(1)} ($_ratingCount)',
@@ -273,7 +273,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                 icon: Icons.account_balance_wallet_outlined,
                                 title: 'Total Earnings',
                                 value: '₹$totalEarnings',
-                                color: Colors.green[700]!,
+                                color: const Color(0xFFFF7A00)!,
                                 bgColor: Colors.green[50]!,
                               ),
                             ),
@@ -298,7 +298,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                 icon: Icons.payments_outlined,
                                 title: 'Floating Cash',
                                 value: '₹$floatingCash',
-                                color: _settlementRequired ? Colors.red[700]! : Colors.amber[800]!,
+                                color: _settlementRequired ? Colors.red[700]! : Color(0xFFD48B1B)!,
                                 bgColor: _settlementRequired ? Colors.red[50]! : Colors.amber[50]!,
                               ),
                             ),
@@ -500,7 +500,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         ),
         Text(
           value,
-          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: Colors.black87),
+          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: const Color(0xFF0B192C)),
         ),
       ],
     );

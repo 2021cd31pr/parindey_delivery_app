@@ -422,7 +422,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(res['message']?.toString() ?? 'Order accepted successfully'),
-        backgroundColor: success ? Colors.green[700] : Colors.red[700],
+        backgroundColor: success ? const Color(0xFFFF7A00) : Colors.red[700],
         duration: const Duration(seconds: 3),
       ),
     );
@@ -710,7 +710,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
     const headerGreen = Color(0xFF0F5128);
 
     return Scaffold(
-      backgroundColor: Colors.grey[100],
+      backgroundColor: const Color(0xFFFFF9F2),
       appBar: AppBar(
         backgroundColor: headerGreen,
         foregroundColor: Colors.white,
@@ -741,7 +741,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                         ),
                       ),
                       const SizedBox(width: 4),
-                      const Icon(Icons.star_rounded, color: Colors.amber, size: 13),
+                      const Icon(Icons.star_rounded, color: Color(0xFFF5A623), size: 13),
                       Text(
                         ' ${(_riderRating ?? 5.0).toStringAsFixed(1)} ($_riderRatingCount)',
                         style: const TextStyle(fontSize: 11, color: Colors.white, fontWeight: FontWeight.bold),
@@ -899,7 +899,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                   ),
                   child: Icon(
                     _isAvailable ? Icons.two_wheeler : Icons.do_not_disturb_on,
-                    color: _isAvailable ? Colors.green[800] : Colors.grey[600],
+                    color: _isAvailable ? const Color(0xFFE66D00) : Colors.grey[600],
                   ),
                 ),
                 const SizedBox(width: 12),
@@ -940,7 +940,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                 Icon(
                   _isGpsActive ? Icons.gps_fixed : Icons.gps_not_fixed,
                   size: 18,
-                  color: _isGpsActive ? Colors.blue[800] : Colors.amber[900],
+                  color: _isGpsActive ? Colors.blue[800] : Color(0xFFB37312),
                 ),
                 const SizedBox(width: 8),
                 Expanded(
@@ -951,7 +951,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                     style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
-                      color: _isGpsActive ? Colors.blue[900] : Colors.amber[900],
+                      color: _isGpsActive ? Colors.blue[900] : Color(0xFFB37312),
                     ),
                   ),
                 ),
@@ -1004,7 +1004,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                         decoration: BoxDecoration(
-                          color: Colors.green[700],
+                          color: const Color(0xFFFF7A00),
                           borderRadius: BorderRadius.circular(12),
                         ),
                         child: Text(
@@ -1083,11 +1083,11 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
           switch (order.status.toUpperCase()) {
             case 'OUT_FOR_DELIVERY':
             case 'OUT_FOR_PICKUP':
-              statusColor = Colors.green[800]!;
+              statusColor = const Color(0xFFE66D00)!;
               break;
             case 'DELIVERED':
             case 'COMPLETED':
-              statusColor = Colors.green[700]!;
+              statusColor = const Color(0xFFFF7A00)!;
               break;
             case 'ASSIGNED':
             case 'ACCEPTED':
@@ -1136,7 +1136,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                           children: [
                             Text(
                               'Order ${order.orderNumber}',
-                              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 17, color: Colors.black),
+                              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 17, color: const Color(0xFF0B192C)),
                             ),
                             const SizedBox(width: 6),
                             InkWell(
@@ -1223,7 +1223,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                               // Pickup Store Name & Address
                               Text(
                                 order.restaurantName,
-                                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: Colors.black87),
+                                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: const Color(0xFF0B192C)),
                               ),
                               Text(
                                 order.restaurantAddress.isNotEmpty ? order.restaurantAddress : 'Indore',
@@ -1236,7 +1236,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                               // Customer Drop Name & Address
                               Text(
                                 order.customerName,
-                                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: Colors.black87),
+                                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: const Color(0xFF0B192C)),
                               ),
                               Text(
                                 order.customerAddress.isNotEmpty ? order.customerAddress : 'Indore, Madhya Pradesh',
@@ -1264,7 +1264,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                             const SizedBox(width: 6),
                             Text(
                               '₹${order.totalAmount.toStringAsFixed(2)} • ${order.paymentMethod.replaceAll("_", " ")}',
-                              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Colors.black87),
+                              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: const Color(0xFF0B192C)),
                             ),
                           ],
                         ),
@@ -1397,7 +1397,7 @@ class _RiderOfferSheetState extends State<RiderOfferSheet> {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 6),
               decoration: BoxDecoration(
-                color: Colors.grey[100],
+                color: const Color(0xFFFFF9F2),
                 borderRadius: BorderRadius.circular(20),
                 border: Border.all(color: Colors.green[400]!, width: 1.5),
               ),
@@ -1448,7 +1448,7 @@ class _RiderOfferSheetState extends State<RiderOfferSheet> {
               style: const TextStyle(
                 fontSize: 42,
                 fontWeight: FontWeight.bold,
-                color: Colors.black87,
+                color: const Color(0xFF0B192C),
               ),
             ),
             const SizedBox(height: 6),
@@ -1493,7 +1493,7 @@ class _RiderOfferSheetState extends State<RiderOfferSheet> {
                 style: const TextStyle(
                   fontSize: 19,
                   fontWeight: FontWeight.bold,
-                  color: Colors.black87,
+                  color: const Color(0xFF0B192C),
                 ),
               ),
             ),
