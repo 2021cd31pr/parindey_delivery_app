@@ -381,7 +381,8 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
           _handleDeclineOffer(o, isTimeout: true);
         }
       }
-    } else if (_orders.isNotEmpty) {
+    } else {
+      // Ensure loading state is turned off even if fetch fails
       setState(() => _isLoadingOrders = false);
     }
   }
