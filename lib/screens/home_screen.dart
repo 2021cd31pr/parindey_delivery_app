@@ -274,7 +274,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
       }
 
       Position position = await Geolocator.getCurrentPosition(
-        desiredAccuracy: LocationAccuracy.medium,
+        desiredAccuracy: LocationAccuracy.high,
       );
 
       _currentPosition = position;
@@ -287,14 +287,14 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
       late LocationSettings locationSettings;
       if (defaultTargetPlatform == TargetPlatform.android) {
         locationSettings = AndroidSettings(
-          accuracy: LocationAccuracy.medium,
-          distanceFilter: 50,
-          intervalDuration: const Duration(seconds: 30),
+          accuracy: LocationAccuracy.high,
+          distanceFilter: 10,
+          intervalDuration: const Duration(seconds: 10),
         );
       } else {
         locationSettings = const LocationSettings(
-          accuracy: LocationAccuracy.medium,
-          distanceFilter: 50,
+          accuracy: LocationAccuracy.high,
+          distanceFilter: 10,
         );
       }
 
@@ -312,8 +312,8 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
 
   Future<void> _syncLocation(double lat, double lng) async {
     final now = DateTime.now();
-    if (_lastGpsSyncTime != null && now.difference(_lastGpsSyncTime!).inSeconds < 25) {
-      return;
+    if (_lastGpsSyncTime != null && now.difference(_lastGpsSyncTime!).inSeconds < 10) {
+      return; // 10 second location sync interval
     }
     _lastGpsSyncTime = now;
     await ApiService.updateLocation(widget.phone, lat, lng);
