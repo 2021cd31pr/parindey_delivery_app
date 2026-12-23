@@ -86,7 +86,7 @@ class _SignupScreenState extends State<SignupScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Registration successful! Welcome to Parindey Partner.'),
-          backgroundColor: Color(0xFFFF7A00),
+          backgroundColor: Color(0xFF38B000),
         ),
       );
 
@@ -104,7 +104,7 @@ class _SignupScreenState extends State<SignupScreen> {
 
   @override
   Widget build(BuildContext context) {
-    const primaryColor = Color(0xFFFF7A00);
+    const primaryColor = Color(0xFF38B000);
 
     return Scaffold(
       appBar: AppBar(

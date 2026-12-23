@@ -516,7 +516,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                           children: [
                             Icon(
                               paymentStatus == 'PAID' ? Icons.check_circle : Icons.sync,
-                              color: paymentStatus == 'PAID' ? Colors.green : Colors.orange,
+                              color: paymentStatus == 'PAID' ? Colors.green : Colors.amber,
                               size: 18,
                             ),
                             const SizedBox(width: 6),
@@ -526,7 +526,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                                   : 'Waiting for Customer UPI Payment...',
                               style: TextStyle(
                                 fontWeight: FontWeight.bold,
-                                color: paymentStatus == 'PAID' ? const Color(0xFFE66D00) : Colors.orange[800],
+                                color: paymentStatus == 'PAID' ? const Color(0xFF2E7D32) : Colors.amber[800],
                               ),
                             ),
                           ],
@@ -601,7 +601,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                   // Mark Delivered Button
                   ElevatedButton(
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFFFF7A00),
+                      backgroundColor: const Color(0xFF38B000),
                       padding: const EdgeInsets.symmetric(vertical: 16),
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                     ),
@@ -731,10 +731,10 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
   Color _getStatusColor(String status) {
     switch (status.toUpperCase()) {
       case 'OUT_FOR_DELIVERY':
-        return const Color(0xFFE66D00)!;
+        return const Color(0xFF2E7D32)!;
       case 'DELIVERED':
       case 'COMPLETED':
-        return const Color(0xFFFF7A00)!;
+        return const Color(0xFF38B000)!;
       case 'ASSIGNED':
       case 'ACCEPTED':
         return Colors.blue[700]!;
@@ -1122,7 +1122,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                                   Expanded(
                                     child: ElevatedButton.icon(
                                       style: ElevatedButton.styleFrom(
-                                        backgroundColor: const Color(0xFFFF7A00),
+                                        backgroundColor: const Color(0xFF38B000),
                                         foregroundColor: Colors.white,
                                         padding: const EdgeInsets.symmetric(vertical: 14),
                                       ),
@@ -1179,7 +1179,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
 
                         ElevatedButton.icon(
                           style: ElevatedButton.styleFrom(
-                            backgroundColor: const Color(0xFFFF7A00),
+                            backgroundColor: const Color(0xFF38B000),
                             foregroundColor: Colors.white,
                             padding: const EdgeInsets.symmetric(vertical: 16),
                             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),

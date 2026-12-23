@@ -50,7 +50,7 @@ class ParindeyPartnerApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     const royalNavy = Color(0xFF1A365D);
-    const saffronOrange = Color(0xFFFF7A00);
+    const primaryGreen = Color(0xFF38B000);
     const warmCream = Color(0xFFFFF9F2);
 
     return MaterialApp(
@@ -62,7 +62,7 @@ class ParindeyPartnerApp extends StatelessWidget {
         colorScheme: ColorScheme.fromSeed(
           seedColor: royalNavy,
           primary: royalNavy,
-          secondary: saffronOrange,
+          secondary: primaryGreen,
         ),
         appBarTheme: const AppBarTheme(
           elevation: 0,

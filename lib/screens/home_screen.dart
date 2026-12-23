@@ -422,7 +422,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(res['message']?.toString() ?? 'Order accepted successfully'),
-        backgroundColor: success ? const Color(0xFFFF7A00) : Colors.red[700],
+        backgroundColor: success ? const Color(0xFF38B000) : Colors.red[700],
         duration: const Duration(seconds: 3),
       ),
     );
@@ -457,7 +457,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                 ? 'Order ${order.orderNumber} offer expired (30s timeout) — returned to pool.'
                 : 'Order ${order.orderNumber} declined.',
           ),
-          backgroundColor: isTimeout ? Colors.orange[800] : Colors.grey[800],
+          backgroundColor: isTimeout ? Colors.amber[800] : Colors.grey[800],
           duration: const Duration(seconds: 4),
         ),
       );
@@ -956,7 +956,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                   ),
                   child: Icon(
                     _isAvailable ? Icons.two_wheeler : Icons.do_not_disturb_on,
-                    color: _isAvailable ? const Color(0xFFE66D00) : Colors.grey[600],
+                    color: _isAvailable ? const Color(0xFF2E7D32) : Colors.grey[600],
                   ),
                 ),
                 const SizedBox(width: 12),
@@ -1061,7 +1061,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                         decoration: BoxDecoration(
-                          color: const Color(0xFFFF7A00),
+                          color: const Color(0xFF38B000),
                           borderRadius: BorderRadius.circular(12),
                         ),
                         child: Text(
@@ -1140,11 +1140,11 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
           switch (order.status.toUpperCase()) {
             case 'OUT_FOR_DELIVERY':
             case 'OUT_FOR_PICKUP':
-              statusColor = const Color(0xFFE66D00)!;
+              statusColor = const Color(0xFF2E7D32)!;
               break;
             case 'DELIVERED':
             case 'COMPLETED':
-              statusColor = const Color(0xFFFF7A00)!;
+              statusColor = const Color(0xFF38B000)!;
               break;
             case 'ASSIGNED':
             case 'ACCEPTED':

@@ -273,7 +273,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                 icon: Icons.account_balance_wallet_outlined,
                                 title: 'Total Earnings',
                                 value: '₹$totalEarnings',
-                                color: const Color(0xFFFF7A00)!,
+                                color: const Color(0xFF38B000)!,
                                 bgColor: Colors.green[50]!,
                               ),
                             ),

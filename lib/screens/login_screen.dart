@@ -44,7 +44,7 @@ class _LoginScreenState extends State<LoginScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text('OTP sent successfully. Master OTP for testing is 123456.'),
-            backgroundColor: Color(0xFFFF7A00),
+            backgroundColor: Color(0xFF38B000),
           ),
         );
       }
@@ -116,7 +116,7 @@ class _LoginScreenState extends State<LoginScreen> {
             child: const Text('Cancel'),
           ),
           ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFFF7A00)),
+            style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF38B000)),
             onPressed: () {
               Navigator.pop(ctx);
               Navigator.push(
@@ -133,7 +133,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
   @override
   Widget build(BuildContext context) {
-    const primaryColor = Color(0xFFFF7A00);
+    const primaryColor = Color(0xFF38B000);
 
     return Scaffold(
       backgroundColor: Color(0xFFFFF9F2),
