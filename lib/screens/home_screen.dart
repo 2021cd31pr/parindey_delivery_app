@@ -298,7 +298,6 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
         );
       }
 
-      // Energy-efficient FusedLocationProvider stream listener
       _positionStreamSubscription = Geolocator.getPositionStream(
         locationSettings: locationSettings,
       ).listen((Position pos) {
@@ -314,7 +313,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
   Future<void> _syncLocation(double lat, double lng) async {
     final now = DateTime.now();
     if (_lastGpsSyncTime != null && now.difference(_lastGpsSyncTime!).inSeconds < 25) {
-      return; // Throttle HTTP GPS updates to 25s intervals to conserve battery and CPU
+      return;
     }
     _lastGpsSyncTime = now;
     await ApiService.updateLocation(widget.phone, lat, lng);
@@ -659,38 +658,50 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
       appBar: AppBar(
         backgroundColor: headerGreen,
         foregroundColor: Colors.white,
+        titleSpacing: 12,
         title: Row(
           children: [
-            const Icon(Icons.delivery_dining, size: 28, color: Colors.white),
-            const SizedBox(width: 8),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'Parindey Partner',
-                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-                ),
-                Row(
-                  children: [
-                    Text(
-                      '${widget.phone} • ${_partnerName ?? "Rider"}',
-                      style: const TextStyle(fontSize: 12, color: Colors.white70),
-                    ),
-                    const SizedBox(width: 6),
-                    const Icon(Icons.star_rounded, color: Colors.amber, size: 14),
-                    Text(
-                      '${(_riderRating ?? 5.0).toStringAsFixed(1)} ($_riderRatingCount)',
-                      style: const TextStyle(fontSize: 11, color: Colors.white, fontWeight: FontWeight.bold),
-                    ),
-                  ],
-                ),
-              ],
+            const Icon(Icons.delivery_dining, size: 26, color: Colors.white),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Text(
+                    'Parindey Partner',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                  ),
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          '${widget.phone} • ${_partnerName ?? "Rider"}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 11, color: Colors.white70),
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      const Icon(Icons.star_rounded, color: Colors.amber, size: 13),
+                      Text(
+                        ' ${(_riderRating ?? 5.0).toStringAsFixed(1)}',
+                        style: const TextStyle(fontSize: 11, color: Colors.white, fontWeight: FontWeight.bold),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
             ),
           ],
         ),
         actions: [
           IconButton(
-            icon: const Icon(Icons.account_circle),
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            constraints: const BoxConstraints(),
+            icon: const Icon(Icons.account_circle, size: 22),
             tooltip: 'Rider Profile',
             onPressed: () {
               Navigator.push(
@@ -700,7 +711,9 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
             },
           ),
           IconButton(
-            icon: const Icon(Icons.account_balance_wallet_outlined),
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            constraints: const BoxConstraints(),
+            icon: const Icon(Icons.account_balance_wallet_outlined, size: 22),
             tooltip: 'Rider Earnings',
             onPressed: _showEarningsSheet,
           ),
@@ -708,27 +721,31 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
             alignment: Alignment.center,
             children: [
               IconButton(
-                icon: const Icon(Icons.notifications_outlined),
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                constraints: const BoxConstraints(),
+                icon: const Icon(Icons.notifications_outlined, size: 22),
                 tooltip: 'In-App Notifications',
                 onPressed: _showNotificationsSheet,
               ),
               if (_unreadNotificationCount > 0)
                 Positioned(
-                  top: 8,
-                  right: 8,
+                  top: 6,
+                  right: 4,
                   child: CircleAvatar(
-                    radius: 8,
+                    radius: 7,
                     backgroundColor: Colors.red,
                     child: Text(
                       '$_unreadNotificationCount',
-                      style: const TextStyle(fontSize: 10, color: Colors.white, fontWeight: FontWeight.bold),
+                      style: const TextStyle(fontSize: 9, color: Colors.white, fontWeight: FontWeight.bold),
                     ),
                   ),
                 ),
             ],
           ),
           IconButton(
-            icon: const Icon(Icons.refresh),
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            constraints: const BoxConstraints(),
+            icon: const Icon(Icons.refresh, size: 22),
             tooltip: 'Refresh Orders',
             onPressed: () {
               _fetchOrders(force: true);
@@ -737,7 +754,9 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
             },
           ),
           IconButton(
-            icon: const Icon(Icons.logout),
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            constraints: const BoxConstraints(),
+            icon: const Icon(Icons.logout, size: 22),
             tooltip: 'Logout',
             onPressed: () {
               showDialog(
@@ -763,6 +782,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
               );
             },
           ),
+          const SizedBox(width: 4),
         ],
       ),
       body: Column(
