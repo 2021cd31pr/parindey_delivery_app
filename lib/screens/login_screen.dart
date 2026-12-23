@@ -44,7 +44,7 @@ class _LoginScreenState extends State<LoginScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text('OTP sent successfully. Master OTP for testing is 123456.'),
-            backgroundColor: Color(0xFF38B000),
+            backgroundColor: Color(0xFF1A365D),
           ),
         );
       }
@@ -116,7 +116,7 @@ class _LoginScreenState extends State<LoginScreen> {
             child: const Text('Cancel'),
           ),
           ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF38B000)),
+            style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF1A365D)),
             onPressed: () {
               Navigator.pop(ctx);
               Navigator.push(
@@ -133,7 +133,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
   @override
   Widget build(BuildContext context) {
-    const primaryColor = Color(0xFF38B000);
+    const primaryColor = Color(0xFF1A365D);
 
     return Scaffold(
       backgroundColor: Color(0xFFFFF9F2),
@@ -151,13 +151,13 @@ class _LoginScreenState extends State<LoginScreen> {
                     height: 100,
                     width: 100,
                     decoration: BoxDecoration(
-                      color: primaryColor.withValues(alpha: 0.1),
+                      color: const Color(0xFF1A365D).withValues(alpha: 0.1),
                       shape: BoxShape.circle,
                     ),
                     child: const Icon(
                       Icons.two_wheeler_rounded,
                       size: 60,
-                      color: primaryColor,
+                      color: const Color(0xFF1A365D),
                     ),
                   ),
                   const SizedBox(height: 24),
@@ -167,7 +167,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     style: TextStyle(
                       fontSize: 28,
                       fontWeight: FontWeight.bold,
-                      color: Colors.black87,
+                      color: Color(0xFF0B192C),
                     ),
                   ),
                   const SizedBox(height: 8),
@@ -279,7 +279,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     child: const Text(
                       'New Delivery Partner? Register Here',
                       style: TextStyle(
-                        color: primaryColor,
+                        color: const Color(0xFF1A365D),
                         fontWeight: FontWeight.bold,
                       ),
                     ),
