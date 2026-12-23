@@ -743,7 +743,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                       const SizedBox(width: 4),
                       const Icon(Icons.star_rounded, color: Colors.amber, size: 13),
                       Text(
-                        ' ${(_riderRating ?? 5.0).toStringAsFixed(1)}',
+                        ' ${(_riderRating ?? 5.0).toStringAsFixed(1)} ($_riderRatingCount)',
                         style: const TextStyle(fontSize: 11, color: Colors.white, fontWeight: FontWeight.bold),
                       ),
                     ],
@@ -1153,9 +1153,9 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                           decoration: BoxDecoration(
-                            color: isPending ? Colors.red[50] : Colors.green[50],
+                            color: isPending ? Colors.red[50] : statusColor.withValues(alpha: 0.1),
                             borderRadius: BorderRadius.circular(20),
-                            border: Border.all(color: isPending ? Colors.red[300]! : Colors.green[300]!),
+                            border: Border.all(color: isPending ? Colors.red[300]! : statusColor.withValues(alpha: 0.5)),
                           ),
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
@@ -1163,13 +1163,13 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                               Icon(
                                 isPending ? Icons.alarm : Icons.two_wheeler_outlined,
                                 size: 14,
-                                color: isPending ? Colors.red[800] : Colors.green[800],
+                                color: isPending ? Colors.red[800] : statusColor,
                               ),
                               const SizedBox(width: 4),
                               Text(
                                 isPending ? 'OFFER (${remSeconds}s)' : order.status.replaceAll('_', ' '),
                                 style: TextStyle(
-                                  color: isPending ? Colors.red[800] : Colors.green[800],
+                                  color: isPending ? Colors.red[800] : statusColor,
                                   fontWeight: FontWeight.bold,
                                   fontSize: 11,
                                 ),
