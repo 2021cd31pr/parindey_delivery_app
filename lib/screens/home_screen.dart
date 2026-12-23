@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../models/models.dart';
 import '../services/api_service.dart';
 import '../services/notification_service.dart';
@@ -103,6 +104,26 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
     _fcmSubscription?.cancel();
     ApiService.stopSse();
     super.dispose();
+  }
+
+  Future<void> _makeCall(String phoneNumber) async {
+    final Uri launchUri = Uri(
+      scheme: 'tel',
+      path: phoneNumber,
+    );
+    try {
+      if (await canLaunchUrl(launchUri)) {
+        await launchUrl(launchUri);
+      } else {
+        await launchUrl(launchUri, mode: LaunchMode.externalApplication);
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not launch phone call to $phoneNumber')),
+        );
+      }
+    }
   }
 
   int _getRemainingOfferSeconds(OrderModel order) {
@@ -381,8 +402,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
           _handleDeclineOffer(o, isTimeout: true);
         }
       }
-    } else {
-      // Ensure loading state is turned off even if fetch fails
+    } else if (_orders.isNotEmpty) {
       setState(() => _isLoadingOrders = false);
     }
   }
@@ -660,6 +680,31 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
     }).toList();
   }
 
+  Widget _buildEmergencyButton(IconData icon, String label, String number, Color color) {
+    return InkWell(
+      onTap: () => _makeCall(number),
+      borderRadius: BorderRadius.circular(8),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: color.withValues(alpha: 0.1),
+                shape: BoxShape.circle,
+              ),
+              child: Icon(icon, color: color, size: 24),
+            ),
+            const SizedBox(height: 6),
+            Text(label, style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: color)),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     const headerGreen = Color(0xFF0F5128);
@@ -798,6 +843,30 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
       ),
       body: Column(
         children: [
+          // Emergency Contacts Bar
+          Container(
+            padding: const EdgeInsets.symmetric(vertical: 12),
+            color: Colors.white,
+            child: Column(
+              children: [
+                const Text(
+                  'Emergency & Support Contacts',
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.grey),
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                  children: [
+                    _buildEmergencyButton(Icons.local_police_rounded, 'Police (100)', '100', Colors.blue[800]!),
+                    _buildEmergencyButton(Icons.support_agent_rounded, 'Our Support', '7974496230', const Color(0xFF0F5128)),
+                    _buildEmergencyButton(Icons.medical_services_rounded, 'Ambulance', '108', Colors.red[700]!),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const Divider(height: 1, thickness: 1),
+
           if (_settlementRequired)
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
