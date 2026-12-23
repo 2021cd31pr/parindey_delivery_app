@@ -9,26 +9,6 @@ class ApiService {
   static const Duration timeoutDuration = Duration(seconds: 15);
   static const Duration receiveTimeout = Duration(seconds: 20);
 
-  static String _errorMessage(dynamic data, String fallback) {
-    if (data is! Map) return fallback;
-    final details = data['details'];
-    if (details is Map && details.isNotEmpty) {
-      return details.entries.map((entry) => '${entry.key}: ${entry.value}').join('; ');
-    }
-    return (data['message'] ?? data['error'] ?? fallback).toString();
-  }
-
-  static Future<Map<String, dynamic>> getCodWallet() async {
-    final response = await http.get(
-      Uri.parse('$baseUrl/api/v1/delivery/wallet'),
-      headers: await _getHeaders(),
-    ).timeout(timeoutDuration);
-    if (response.statusCode != 200) {
-      throw Exception('Could not load COD wallet (HTTP ${response.statusCode})');
-    }
-    return jsonDecode(response.body) as Map<String, dynamic>;
-  }
-
   static StreamController<Map<String, dynamic>>? _sseController;
   static String? _activeSsePhone;
   static bool _isSseActive = false;
@@ -86,6 +66,28 @@ class ApiService {
     }
   }
 
+  // POST /api/v1/delivery/signup/send-otp (Optional, defaults to standard OTP if 404)
+  static Future<Map<String, dynamic>> sendSignupOtp(String phone) async {
+    try {
+      final headers = await _getHeaders();
+      final url = Uri.parse('$baseUrl/api/v1/delivery/signup/send-otp');
+      var response = await http.post(url, headers: headers, body: jsonEncode({'phone': phone})).timeout(timeoutDuration);
+      
+      // Fallback to regular send-otp if specialized signup endpoint doesn't exist
+      if (response.statusCode == 404) {
+        response = await http.post(Uri.parse('$baseUrl/api/v1/delivery/send-otp'), headers: headers, body: jsonEncode({'phone': phone})).timeout(timeoutDuration);
+      }
+
+      final data = jsonDecode(response.body);
+      return {
+        'success': response.statusCode >= 200 && response.statusCode < 300,
+        'message': data is Map ? (data['message'] ?? 'OTP sent') : 'OTP sent',
+      };
+    } catch (e) {
+      return {'success': false, 'message': 'Network timeout or error: $e'};
+    }
+  }
+
   // POST /api/v1/delivery/login-otp
   static Future<Map<String, dynamic>> loginWithOtp(String phone, String otp) async {
     final url = Uri.parse('$baseUrl/api/v1/delivery/login-otp');
@@ -137,24 +139,6 @@ class ApiService {
   }
 
   // POST /api/v1/delivery/signup
-  static Future<Map<String, dynamic>> sendSignupOtp(String phone) async {
-    final url = Uri.parse('$baseUrl/api/v1/auth/signup/send-otp');
-    try {
-      final response = await http.post(
-        url,
-        headers: const {'Content-Type': 'application/json', 'Accept': 'application/json'},
-        body: jsonEncode({'phone': phone}),
-      ).timeout(timeoutDuration);
-      final data = jsonDecode(response.body);
-      return {
-        'success': response.statusCode >= 200 && response.statusCode < 300,
-        'message': _errorMessage(data, 'Could not send code.'),
-      };
-    } catch (e) {
-      return {'success': false, 'message': 'Network error: $e'};
-    }
-  }
-
   static Future<Map<String, dynamic>> signup({
     required String name,
     required String phone,
@@ -176,7 +160,7 @@ class ApiService {
     };
 
     try {
-      const headers = {'Content-Type': 'application/json', 'Accept': 'application/json'};
+      final headers = await _getHeaders();
       final response = await http
           .post(url, headers: headers, body: jsonEncode(payload))
           .timeout(timeoutDuration);
@@ -201,7 +185,7 @@ class ApiService {
       } else {
         return {
           'success': false,
-          'message': _errorMessage(data, 'Registration failed.'),
+          'message': data is Map ? (data['message'] ?? data['error'] ?? 'Registration failed.') : 'Registration failed.',
         };
       }
     } catch (e) {
@@ -767,13 +751,28 @@ class ApiService {
     }
   }
 
-  // 8. Cities
+  // GET /api/v1/delivery/wallet
+  static Future<Map<String, dynamic>> getCodWallet() async {
+    final url = Uri.parse('$baseUrl/api/v1/delivery/wallet');
+    try {
+      final headers = await _getHeaders();
+      final response = await http.get(url, headers: headers).timeout(receiveTimeout);
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        final decoded = jsonDecode(response.body);
+        return decoded is Map<String, dynamic> ? decoded : {};
+      }
+      return {};
+    } catch (_) {
+      return {};
+    }
+  }
 
   // GET /api/cities
   static Future<List<CityModel>> getCities() async {
     final url = Uri.parse('$baseUrl/api/cities');
     try {
-      final response = await http.get(url, headers: const {'Accept': 'application/json'}).timeout(receiveTimeout);
+      final headers = await _getHeaders();
+      final response = await http.get(url, headers: headers).timeout(receiveTimeout);
       if (response.statusCode >= 200 && response.statusCode < 300) {
         final decoded = jsonDecode(response.body);
         List dynamicList = [];
