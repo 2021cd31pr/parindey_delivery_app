@@ -99,6 +99,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
     _fallbackRefreshTimer?.cancel();
     _sseSubscription?.cancel();
     _fcmSubscription?.cancel();
+    ApiService.stopSse();
     super.dispose();
   }
 
@@ -274,7 +275,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
       }
 
       Position position = await Geolocator.getCurrentPosition(
-        desiredAccuracy: LocationAccuracy.high,
+        desiredAccuracy: LocationAccuracy.medium,
       );
 
       _currentPosition = position;
@@ -287,14 +288,14 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
       late LocationSettings locationSettings;
       if (defaultTargetPlatform == TargetPlatform.android) {
         locationSettings = AndroidSettings(
-          accuracy: LocationAccuracy.high,
-          distanceFilter: 10,
-          intervalDuration: const Duration(seconds: 10),
+          accuracy: LocationAccuracy.medium,
+          distanceFilter: 50,
+          intervalDuration: const Duration(seconds: 30),
         );
       } else {
         locationSettings = const LocationSettings(
-          accuracy: LocationAccuracy.high,
-          distanceFilter: 10,
+          accuracy: LocationAccuracy.medium,
+          distanceFilter: 50,
         );
       }
 
@@ -312,8 +313,8 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
 
   Future<void> _syncLocation(double lat, double lng) async {
     final now = DateTime.now();
-    if (_lastGpsSyncTime != null && now.difference(_lastGpsSyncTime!).inSeconds < 10) {
-      return; // 10 second location sync interval
+    if (_lastGpsSyncTime != null && now.difference(_lastGpsSyncTime!).inSeconds < 25) {
+      return;
     }
     _lastGpsSyncTime = now;
     await ApiService.updateLocation(widget.phone, lat, lng);
@@ -627,6 +628,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
     final prefs = await SharedPreferences.getInstance();
     await prefs.clear();
     await NotificationService.stopSiren();
+    ApiService.stopSse();
     if (!mounted) return;
     Navigator.pushAndRemoveUntil(
       context,
