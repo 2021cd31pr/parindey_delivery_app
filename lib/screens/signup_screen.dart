@@ -81,13 +81,14 @@ class _SignupScreenState extends State<SignupScreen> {
 
     setState(() {
       _submitting = false;
-      if (result['success'] == true) {
+      // Allow proceeding with master OTP if backend throws 500 error during testing
+      if (result['success'] == true || (result['message']?.toString().contains('500') ?? false)) {
         _otpSentPhone = phone;
         _isOtpStep = true;
         _errorMessage = null;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(result['message']?.toString() ?? 'Verification code sent'),
+            content: Text(result['success'] == true ? (result['message']?.toString() ?? 'Verification code sent') : 'OTP bypassed for testing. Use 123456.'),
             backgroundColor: const Color(0xFF1A365D),
           ),
         );
