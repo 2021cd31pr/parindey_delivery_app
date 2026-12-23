@@ -580,6 +580,55 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
     );
   }
 
+  Future<void> _showCodWallet() async {
+    try {
+      final wallet = await ApiService.getCodWallet();
+      if (!mounted) return;
+      final entries = wallet['transactions'] as List<dynamic>? ?? [];
+      await showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        builder: (context) => SafeArea(
+          child: SizedBox(
+            height: MediaQuery.sizeOf(context).height * 0.65,
+            child: Column(
+              children: [
+                const SizedBox(height: 16),
+                const Text('COD floating wallet', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+                const SizedBox(height: 8),
+                Text('To settle: ₹${((wallet['unsettledPaise'] as num? ?? 0) / 100).toStringAsFixed(2)}'),
+                if (wallet['settlementRequired'] == true)
+                  const Padding(
+                    padding: EdgeInsets.all(8),
+                    child: Text('Settle collections with admin to receive new orders.', style: TextStyle(color: Colors.red)),
+                  ),
+                const Divider(),
+                Expanded(
+                  child: entries.isEmpty
+                      ? const Center(child: Text('No COD collections yet.'))
+                      : ListView.builder(
+                          itemCount: entries.length,
+                          itemBuilder: (context, index) {
+                            final entry = entries[index] as Map<String, dynamic>;
+                            final paise = (entry['amountPaise'] as num? ?? 0).toInt();
+                            return ListTile(
+                              title: Text(entry['type'] == 'COD_COLLECTION' ? 'COD collected' : 'Settled with admin'),
+                              subtitle: Text(entry['occurredAt']?.toString() ?? ''),
+                              trailing: Text('${paise >= 0 ? '+' : '-'}₹${(paise.abs() / 100).toStringAsFixed(2)}'),
+                            );
+                          },
+                        ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+    }
+  }
+
   void _showEarningsSheet() async {
     showDialog(
       context: context,
@@ -645,6 +694,14 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                   style: const TextStyle(color: Colors.blue, fontWeight: FontWeight.bold, fontSize: 12),
                 ),
               ),
+            ),
+            TextButton.icon(
+              onPressed: () {
+                Navigator.pop(ctx);
+                _showCodWallet();
+              },
+              icon: const Icon(Icons.payments_outlined),
+              label: const Text('View COD floating wallet'),
             ),
             const SizedBox(height: 12),
           ],

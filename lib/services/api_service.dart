@@ -9,6 +9,17 @@ class ApiService {
   static const Duration timeoutDuration = Duration(seconds: 15);
   static const Duration receiveTimeout = Duration(seconds: 20);
 
+  static Future<Map<String, dynamic>> getCodWallet() async {
+    final response = await http.get(
+      Uri.parse('$baseUrl/api/v1/delivery/wallet'),
+      headers: await _getHeaders(),
+    ).timeout(timeoutDuration);
+    if (response.statusCode != 200) {
+      throw Exception('Could not load COD wallet (HTTP ${response.statusCode})');
+    }
+    return jsonDecode(response.body) as Map<String, dynamic>;
+  }
+
   static StreamController<Map<String, dynamic>>? _sseController;
   static String? _activeSsePhone;
   static bool _isSseActive = false;
