@@ -86,7 +86,9 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
       _loadPartnerInfo();
       _fetchOrders(force: true);
       _fetchUnreadCount();
-      _initGpsTracking();
+      if (_positionStreamSubscription == null) {
+        _initGpsTracking();
+      }
     }
   }
 
@@ -283,7 +285,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
 
       _syncLocation(position.latitude, position.longitude);
 
-      _positionStreamSubscription?.cancel();
+      await _positionStreamSubscription?.cancel();
 
       late LocationSettings locationSettings;
       if (defaultTargetPlatform == TargetPlatform.android) {
@@ -301,13 +303,19 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
 
       _positionStreamSubscription = Geolocator.getPositionStream(
         locationSettings: locationSettings,
-      ).listen((Position pos) {
-        if (_isAvailable) {
-          _currentPosition = pos;
-          _isGpsActive = true;
-          _syncLocation(pos.latitude, pos.longitude);
-        }
-      });
+      ).listen(
+        (Position pos) {
+          if (_isAvailable && mounted) {
+            _currentPosition = pos;
+            _isGpsActive = true;
+            _syncLocation(pos.latitude, pos.longitude);
+          }
+        },
+        onError: (e) {
+          debugPrint('Geolocator stream error: $e');
+        },
+        cancelOnError: false,
+      );
     } catch (_) {}
   }
 
@@ -327,7 +335,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
     }
     _lastFetchTime = now;
 
-    if (_orders.isEmpty) {
+    if (_orders.isEmpty && mounted) {
       setState(() => _isLoadingOrders = true);
     }
 
@@ -1000,6 +1008,28 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
           final order = list[index];
           final isPending = order.isPendingAcceptance;
           final remSeconds = _getRemainingOfferSeconds(order);
+
+          Color statusColor;
+          switch (order.status.toUpperCase()) {
+            case 'OUT_FOR_DELIVERY':
+            case 'OUT_FOR_PICKUP':
+              statusColor = Colors.green[800]!;
+              break;
+            case 'DELIVERED':
+            case 'COMPLETED':
+              statusColor = Colors.green[700]!;
+              break;
+            case 'ASSIGNED':
+            case 'ACCEPTED':
+              statusColor = Colors.blue[700]!;
+              break;
+            case 'CANCELLED':
+            case 'REJECTED':
+              statusColor = Colors.red[700]!;
+              break;
+            default:
+              statusColor = const Color(0xFF0F5128);
+          }
 
           return Card(
             elevation: 1.5,
