@@ -128,6 +128,24 @@ class ApiService {
   }
 
   // POST /api/v1/delivery/signup
+  static Future<Map<String, dynamic>> sendSignupOtp(String phone) async {
+    final url = Uri.parse('$baseUrl/api/v1/auth/signup/send-otp');
+    try {
+      final response = await http.post(
+        url,
+        headers: const {'Content-Type': 'application/json', 'Accept': 'application/json'},
+        body: jsonEncode({'phone': phone}),
+      ).timeout(timeoutDuration);
+      final data = jsonDecode(response.body);
+      return {
+        'success': response.statusCode >= 200 && response.statusCode < 300,
+        'message': data is Map ? (data['message'] ?? data['error'] ?? 'Could not send code.') : 'Could not send code.',
+      };
+    } catch (e) {
+      return {'success': false, 'message': 'Network error: $e'};
+    }
+  }
+
   static Future<Map<String, dynamic>> signup({
     required String name,
     required String phone,
@@ -135,6 +153,7 @@ class ApiService {
     required String vehicleNumber,
     required String drivingLicenseNumber,
     required int age,
+    required String otp,
   }) async {
     final url = Uri.parse('$baseUrl/api/v1/delivery/signup');
     final payload = {
@@ -144,6 +163,7 @@ class ApiService {
       'vehicleNumber': vehicleNumber,
       'drivingLicenseNumber': drivingLicenseNumber,
       'age': age,
+      'otp': otp,
     };
 
     try {

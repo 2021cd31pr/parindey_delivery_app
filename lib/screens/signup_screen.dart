@@ -20,11 +20,14 @@ class _SignupScreenState extends State<SignupScreen> {
   final _vehicleController = TextEditingController();
   final _licenseController = TextEditingController();
   final _ageController = TextEditingController();
+  final _otpController = TextEditingController();
 
   List<CityModel> _cities = [];
   CityModel? _selectedCity;
   bool _loadingCities = true;
   bool _submitting = false;
+  bool _sendingOtp = false;
+  String? _otpSentPhone;
   String? _errorMessage;
 
   @override
@@ -55,6 +58,10 @@ class _SignupScreenState extends State<SignupScreen> {
 
   void _submitSignup() async {
     if (!_formKey.currentState!.validate()) return;
+    if (_otpSentPhone != _phoneController.text.trim()) {
+      setState(() => _errorMessage = 'Send a verification code to this phone number first.');
+      return;
+    }
     if (_selectedCity == null ||
         !RegExp(r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$')
             .hasMatch(_selectedCity!.id)) {
@@ -74,6 +81,7 @@ class _SignupScreenState extends State<SignupScreen> {
       vehicleNumber: _vehicleController.text.trim(),
       drivingLicenseNumber: _licenseController.text.trim(),
       age: int.tryParse(_ageController.text.trim()) ?? 21,
+      otp: _otpController.text.trim(),
     );
 
     if (!mounted) return;
@@ -185,6 +193,45 @@ class _SignupScreenState extends State<SignupScreen> {
                           counterText: '',
                         ),
                         validator: (val) => val == null || val.trim().length < 10 ? 'Enter valid 10-digit phone number' : null,
+                      ),
+                      const SizedBox(height: 10),
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: TextButton(
+                          onPressed: _sendingOtp ? null : () async {
+                            final phone = _phoneController.text.trim();
+                            if (!RegExp(r'^\d{10}$').hasMatch(phone)) {
+                              setState(() => _errorMessage = 'Enter a valid 10-digit phone number first.');
+                              return;
+                            }
+                            setState(() { _sendingOtp = true; _errorMessage = null; });
+                            final result = await ApiService.sendSignupOtp(phone);
+                            if (!mounted) return;
+                            setState(() {
+                              _sendingOtp = false;
+                              _otpSentPhone = result['success'] == true ? phone : null;
+                              _errorMessage = result['success'] == true ? null : result['message']?.toString();
+                            });
+                            if (result['success'] == true) {
+                              if (!context.mounted) return;
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(content: Text(result['message']?.toString() ?? 'Verification code sent')),
+                              );
+                            }
+                          },
+                          child: Text(_sendingOtp ? 'Sending...' : 'Send verification code'),
+                        ),
+                      ),
+                      TextFormField(
+                        controller: _otpController,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(
+                          labelText: 'Verification code',
+                          prefixIcon: Icon(Icons.lock_outline),
+                          border: OutlineInputBorder(),
+                        ),
+                        validator: (value) => value == null || value.trim().isEmpty
+                            ? 'Enter the verification code' : null,
                       ),
                       const SizedBox(height: 14),
                       TextFormField(
