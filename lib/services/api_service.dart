@@ -744,8 +744,7 @@ class ApiService {
   static Future<List<CityModel>> getCities() async {
     final url = Uri.parse('$baseUrl/api/cities');
     try {
-      final headers = await _getHeaders();
-      final response = await http.get(url, headers: headers).timeout(receiveTimeout);
+      final response = await http.get(url, headers: const {'Accept': 'application/json'}).timeout(receiveTimeout);
       if (response.statusCode >= 200 && response.statusCode < 300) {
         final decoded = jsonDecode(response.body);
         List dynamicList = [];

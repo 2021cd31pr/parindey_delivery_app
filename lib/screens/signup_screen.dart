@@ -37,13 +37,17 @@ class _SignupScreenState extends State<SignupScreen> {
   }
 
   void _fetchCities() async {
+    setState(() => _loadingCities = true);
     final cities = await ApiService.getCities();
     if (mounted) {
       setState(() {
         _cities = cities;
         _loadingCities = false;
+        _errorMessage = cities.isEmpty ? 'Could not load cities. Please retry.' : null;
         if (_cities.isNotEmpty) {
           _selectedCity = _cities.first;
+        } else {
+          _selectedCity = null;
         }
       });
     }
@@ -223,6 +227,12 @@ class _SignupScreenState extends State<SignupScreen> {
                       const SizedBox(height: 16),
                       _loadingCities
                           ? const Center(child: CircularProgressIndicator())
+                          : _cities.isEmpty
+                          ? TextButton.icon(
+                              onPressed: _fetchCities,
+                              icon: const Icon(Icons.refresh),
+                              label: const Text('Retry loading cities'),
+                            )
                           : DropdownButtonFormField<CityModel>(
                               initialValue: _selectedCity,
                               decoration: const InputDecoration(
