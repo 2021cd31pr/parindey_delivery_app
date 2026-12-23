@@ -337,7 +337,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
         _order!.paymentMethod.toUpperCase() == 'ONLINE' ||
         _order!.paymentMethod.toUpperCase() == 'PREPAID';
 
-    String selectedPaymentMethod = isPrepaid ? 'PREPAID' : 'CASH';
+    String selectedPaymentMethod = isPrepaid ? 'PREPAID' : 'RAZORPAY_UPI';
     final otpController = TextEditingController();
     String? dialogError;
     bool isSubmitting = false;
@@ -350,6 +350,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
+      backgroundColor: Colors.white,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
@@ -357,8 +358,8 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
         builder: (context, setModalState) {
           return Padding(
             padding: EdgeInsets.only(
-              bottom: MediaQuery.of(context).viewInsets.bottom + 20,
-              top: 20,
+              bottom: MediaQuery.of(context).viewInsets.bottom + 24,
+              top: 16,
               left: 20,
               right: 20,
             ),
@@ -367,30 +368,15 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Container(
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: Colors.green[50],
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Icon(Icons.security_rounded, color: Color(0xFF38B000), size: 28),
+                    Text(
+                      isPrepaid ? 'Prepaid Delivery Verification' : 'Select Payment Method',
+                      style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
                     ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            isPrepaid ? 'Prepaid Delivery Verification' : 'Doorstep Payment & OTP',
-                            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-                          ),
-                          Text(
-                            isPrepaid ? 'Ask customer for 4-digit Delivery OTP' : 'Select payment mode & enter customer 4-digit OTP',
-                            style: const TextStyle(fontSize: 12, color: Colors.grey),
-                          ),
-                        ],
-                      ),
+                    IconButton(
+                      icon: const Icon(Icons.close),
+                      onPressed: () => Navigator.pop(ctx),
                     ),
                   ],
                 ),
@@ -412,51 +398,49 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                   const SizedBox(height: 16),
                 ],
 
-                // Payment Method Selector for Unpaid COD orders
+                // Payment Method Selector for Unpaid COD orders (Zomato UI Match)
                 if (!isPrepaid && !qrIssued) ...[
-                  const Text('Select Payment Method:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: ChoiceChip(
-                          label: const Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Icon(Icons.payments, size: 18),
-                              SizedBox(width: 6),
-                              Text('Cash Collection'),
-                            ],
-                          ),
-                          selected: selectedPaymentMethod == 'CASH',
-                          onSelected: (sel) {
-                            if (sel && !qrIssued) {
-                              setModalState(() => selectedPaymentMethod = 'CASH');
-                            }
-                          },
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: ChoiceChip(
-                          label: const Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Icon(Icons.qr_code, size: 18),
-                              SizedBox(width: 6),
-                              Text('Razorpay UPI'),
-                            ],
-                          ),
-                          selected: selectedPaymentMethod == 'RAZORPAY_UPI',
-                          onSelected: (sel) {
-                            if (sel) {
-                              setModalState(() => selectedPaymentMethod = 'RAZORPAY_UPI');
-                            }
-                          },
-                        ),
-                      ),
-                    ],
+                  const Divider(height: 1),
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(color: Colors.orange[50], borderRadius: BorderRadius.circular(8)),
+                      child: const Icon(Icons.credit_card, color: Colors.orange),
+                    ),
+                    title: const Text('Razorpay Prepaid (UPI, Cards, NetBanking)', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
+                    trailing: Radio<String>(
+                      value: 'RAZORPAY_UPI',
+                      groupValue: selectedPaymentMethod,
+                      activeColor: Colors.orange,
+                      onChanged: (val) {
+                        if (val != null && !qrIssued) {
+                          setModalState(() => selectedPaymentMethod = val);
+                        }
+                      },
+                    ),
                   ),
+                  const Divider(height: 1),
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(color: Colors.green[50], borderRadius: BorderRadius.circular(8)),
+                      child: const Icon(Icons.money, color: Colors.green),
+                    ),
+                    title: const Text('Cash on Delivery (COD)', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
+                    trailing: Radio<String>(
+                      value: 'CASH',
+                      groupValue: selectedPaymentMethod,
+                      activeColor: Colors.green,
+                      onChanged: (val) {
+                        if (val != null && !qrIssued) {
+                          setModalState(() => selectedPaymentMethod = val);
+                        }
+                      },
+                    ),
+                  ),
+                  const Divider(height: 1),
                   const SizedBox(height: 16),
                 ],
 
@@ -542,7 +526,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                   // Issue Doorstep Razorpay QR Button
                   ElevatedButton.icon(
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFF38B000),
+                      backgroundColor: Colors.orange[800],
                       foregroundColor: Colors.white,
                       padding: const EdgeInsets.symmetric(vertical: 16),
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
