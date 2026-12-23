@@ -4,7 +4,7 @@ class DeliveryPartnerModel {
   final int? id;
   final String name;
   final String phone;
-  final int? cityId;
+  final String? cityId;
   final String? cityName;
   final String? vehicleNumber;
   final String? drivingLicenseNumber;
@@ -34,7 +34,7 @@ class DeliveryPartnerModel {
       id: json['id'] != null ? int.tryParse(json['id'].toString()) : null,
       name: json['name']?.toString() ?? '',
       phone: json['phone']?.toString() ?? '',
-      cityId: json['cityId'] != null ? int.tryParse(json['cityId'].toString()) : null,
+      cityId: json['cityId']?.toString(),
       cityName: json['cityName']?.toString() ?? json['city']?.toString(),
       vehicleNumber: json['vehicleNumber']?.toString() ?? json['vehicle_number']?.toString(),
       drivingLicenseNumber: json['drivingLicenseNumber']?.toString() ?? json['driving_license_number']?.toString(),
@@ -65,7 +65,7 @@ class DeliveryPartnerModel {
 }
 
 class CityModel {
-  final int id;
+  final String id;
   final String name;
   final String? state;
 
@@ -77,7 +77,7 @@ class CityModel {
 
   factory CityModel.fromJson(Map<String, dynamic> json) {
     return CityModel(
-      id: json['id'] is int ? json['id'] as int : (int.tryParse(json['id']?.toString() ?? '') ?? 0),
+      id: json['id']?.toString() ?? '',
       name: json['name']?.toString() ?? '',
       state: json['state']?.toString(),
     );

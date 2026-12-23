@@ -131,7 +131,7 @@ class ApiService {
   static Future<Map<String, dynamic>> signup({
     required String name,
     required String phone,
-    required int cityId,
+    required String cityId,
     required String vehicleNumber,
     required String drivingLicenseNumber,
     required int age,

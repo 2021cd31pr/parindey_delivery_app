@@ -51,7 +51,9 @@ class _SignupScreenState extends State<SignupScreen> {
 
   void _submitSignup() async {
     if (!_formKey.currentState!.validate()) return;
-    if (_selectedCity == null) {
+    if (_selectedCity == null ||
+        !RegExp(r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$')
+            .hasMatch(_selectedCity!.id)) {
       setState(() => _errorMessage = 'Please select your operating city');
       return;
     }
