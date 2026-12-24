@@ -34,14 +34,99 @@ class ApiService {
     return url;
   }
 
-  static Future<Map<String, String>> _getHeaders() async {
-    final prefs = await SharedPreferences.getInstance();
-    final token = prefs.getString('auth_token') ?? prefs.getString('accessToken') ?? prefs.getString('token');
-    return {
+  static Future<Map<String, String>> _getHeaders({bool requireAuth = true}) async {
+    final headers = {
       'Content-Type': 'application/json',
       'Accept': 'application/json',
-      if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
     };
+    if (requireAuth) {
+      final prefs = await SharedPreferences.getInstance();
+      final token = prefs.getString('accessToken') ?? prefs.getString('auth_token') ?? prefs.getString('token');
+      if (token != null && token.isNotEmpty) {
+        headers['Authorization'] = 'Bearer $token';
+      }
+    }
+    return headers;
+  }
+
+  // Refresh Token Flow
+  static Future<bool> _refreshToken() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final refreshToken = prefs.getString('refreshToken');
+      if (refreshToken == null || refreshToken.isEmpty) return false;
+      
+      final url = Uri.parse('$baseUrl/api/v1/auth/refresh');
+      final response = await http.post(
+        url,
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({'refreshToken': refreshToken}),
+      ).timeout(timeoutDuration);
+      
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        final data = jsonDecode(response.body);
+        if (data is Map && data.containsKey('accessToken')) {
+          await prefs.setString('accessToken', data['accessToken'].toString());
+          if (data.containsKey('refreshToken')) {
+            await prefs.setString('refreshToken', data['refreshToken'].toString());
+          }
+          return true;
+        }
+      }
+    } catch (_) {}
+    return false;
+  }
+
+  // Interceptor wrapper
+  static Future<http.Response> _authGet(Uri url) async {
+    var headers = await _getHeaders();
+    var response = await http.get(url, headers: headers).timeout(receiveTimeout);
+    if (response.statusCode == 401) {
+      if (await _refreshToken()) {
+        headers = await _getHeaders();
+        response = await http.get(url, headers: headers).timeout(receiveTimeout);
+      } else {
+        await logout();
+      }
+    }
+    return response;
+  }
+
+  static Future<http.Response> _authPost(Uri url, Object? body) async {
+    var headers = await _getHeaders();
+    var response = await http.post(url, headers: headers, body: body).timeout(timeoutDuration);
+    if (response.statusCode == 401) {
+      if (await _refreshToken()) {
+        headers = await _getHeaders();
+        response = await http.post(url, headers: headers, body: body).timeout(timeoutDuration);
+      } else {
+        await logout();
+      }
+    }
+    return response;
+  }
+
+  static Future<http.Response> _authPatch(Uri url, Object? body) async {
+    var headers = await _getHeaders();
+    var response = await http.patch(url, headers: headers, body: body).timeout(timeoutDuration);
+    if (response.statusCode == 401) {
+      if (await _refreshToken()) {
+        headers = await _getHeaders();
+        response = await http.patch(url, headers: headers, body: body).timeout(timeoutDuration);
+      } else {
+        await logout();
+      }
+    }
+    return response;
+  }
+
+  static Future<void> logout() async {
+    try {
+      final headers = await _getHeaders();
+      await http.post(Uri.parse('$baseUrl/api/v1/auth/logout'), headers: headers).timeout(const Duration(seconds: 5));
+    } catch (_) {}
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.clear();
   }
 
   // 2. Auth & Onboarding
@@ -50,9 +135,8 @@ class ApiService {
   static Future<Map<String, dynamic>> sendOtp(String phone) async {
     final url = Uri.parse('$baseUrl/api/v1/delivery/send-otp');
     try {
-      final headers = await _getHeaders();
       final response = await http
-          .post(url, headers: headers, body: jsonEncode({'phone': phone}))
+          .post(url, headers: {'Content-Type': 'application/json'}, body: jsonEncode({'phone': phone}))
           .timeout(timeoutDuration);
 
       final data = jsonDecode(response.body);
@@ -97,9 +181,8 @@ class ApiService {
   static Future<Map<String, dynamic>> loginWithOtp(String phone, String otp) async {
     final url = Uri.parse('$baseUrl/api/v1/delivery/login-otp');
     try {
-      final headers = await _getHeaders();
       final response = await http
-          .post(url, headers: headers, body: jsonEncode({'phone': phone, 'otp': otp}))
+          .post(url, headers: {'Content-Type': 'application/json'}, body: jsonEncode({'phone': phone, 'otp': otp}))
           .timeout(timeoutDuration);
 
       final data = jsonDecode(response.body);
@@ -129,12 +212,30 @@ class ApiService {
               await prefs.setString('partner_id', partner['id'].toString());
             }
           }
+          
+          if (data.containsKey('user') && data['user'] is Map) {
+            final user = data['user'] as Map;
+            if (user.containsKey('id')) {
+              await prefs.setString('userId', user['id'].toString());
+            }
+            if (user.containsKey('role')) {
+              await prefs.setString('role', user['role'].toString());
+            }
+          }
         }
         return {'success': true, 'data': data};
       } else {
+        String msg = 'Login failed.';
+        if (data is Map) {
+            if (data['details'] != null && data['details'] is Map && (data['details'] as Map).isNotEmpty) {
+              msg = (data['details'] as Map).values.first.toString();
+            } else {
+              msg = (data['message'] ?? data['error'] ?? 'Login failed.').toString();
+            }
+        }
         return {
           'success': false,
-          'message': data is Map ? (data['message'] ?? data['error'] ?? 'Login failed.') : 'Login failed.',
+          'message': msg,
           'statusCode': response.statusCode,
         };
       }
@@ -165,9 +266,8 @@ class ApiService {
     };
 
     try {
-      final headers = await _getHeaders();
       final response = await http
-          .post(url, headers: headers, body: jsonEncode(payload))
+          .post(url, headers: {'Content-Type': 'application/json'}, body: jsonEncode(payload))
           .timeout(timeoutDuration);
 
       final data = jsonDecode(response.body);
@@ -188,9 +288,17 @@ class ApiService {
         }
         return {'success': true, 'data': data};
       } else {
+        String msg = 'Registration failed.';
+        if (data is Map) {
+            if (data['details'] != null && data['details'] is Map && (data['details'] as Map).isNotEmpty) {
+              msg = (data['details'] as Map).values.first.toString();
+            } else {
+              msg = (data['message'] ?? data['error'] ?? 'Registration failed.').toString();
+            }
+        }
         return {
           'success': false,
-          'message': data is Map ? (data['message'] ?? data['error'] ?? 'Registration failed.') : 'Registration failed.',
+          'message': msg,
         };
       }
     } catch (e) {
@@ -204,8 +312,7 @@ class ApiService {
   static Future<Map<String, dynamic>?> getProfile(String phone) async {
     final url = Uri.parse('$baseUrl/api/v1/delivery/profile?phone=${Uri.encodeQueryComponent(phone)}');
     try {
-      final headers = await _getHeaders();
-      final response = await http.get(url, headers: headers).timeout(receiveTimeout);
+      final response = await _authGet(url);
       if (response.statusCode >= 200 && response.statusCode < 300) {
         final data = jsonDecode(response.body);
         return data is Map<String, dynamic> ? data : null;
@@ -220,18 +327,14 @@ class ApiService {
   static Future<bool> updateAvailability(String phone, bool isAvailable) async {
     final url = Uri.parse('$baseUrl/api/v1/delivery/availability?phone=${Uri.encodeQueryComponent(phone)}&available=$isAvailable');
     try {
-      final headers = await _getHeaders();
-      final response = await http
-          .patch(
+      final response = await _authPatch(
             url,
-            headers: headers,
-            body: jsonEncode({
+            jsonEncode({
               'phone': phone,
               'isAvailable': isAvailable,
               'available': isAvailable,
             }),
-          )
-          .timeout(timeoutDuration);
+          );
       return response.statusCode >= 200 && response.statusCode < 300;
     } catch (_) {
       return false;
@@ -242,18 +345,14 @@ class ApiService {
   static Future<bool> updateLocation(String phone, double latitude, double longitude) async {
     final url = Uri.parse('$baseUrl/api/v1/delivery/location');
     try {
-      final headers = await _getHeaders();
-      final response = await http
-          .patch(
+      final response = await _authPatch(
             url,
-            headers: headers,
-            body: jsonEncode({
+            jsonEncode({
               'phone': phone,
               'latitude': latitude,
               'longitude': longitude,
             }),
-          )
-          .timeout(timeoutDuration);
+          );
       return response.statusCode >= 200 && response.statusCode < 300;
     } catch (_) {
       return false;
@@ -266,11 +365,10 @@ class ApiService {
   static Future<List<OrderModel>?> getAssignedOrders(String phone) async {
     final ordersMap = <String, OrderModel>{};
     try {
-      final headers = await _getHeaders();
       final firstUri = Uri.parse('$baseUrl/api/v1/delivery/orders').replace(
         queryParameters: {'phone': phone, 'page': '0', 'size': '100'},
       );
-      final response = await http.get(firstUri, headers: headers).timeout(receiveTimeout);
+      final response = await _authGet(firstUri);
       if (response.statusCode < 200 || response.statusCode >= 300) return null;
 
       final data = jsonDecode(response.body);
@@ -300,7 +398,7 @@ class ApiService {
           final uri = Uri.parse('$baseUrl/api/v1/delivery/orders').replace(
             queryParameters: {'phone': phone, 'page': '$page', 'size': '100'},
           );
-          futures.add(http.get(uri, headers: headers).timeout(receiveTimeout));
+          futures.add(_authGet(uri));
         }
         final responses = await Future.wait(futures);
         for (final res in responses) {
@@ -325,10 +423,9 @@ class ApiService {
     if (orderId.isEmpty) return null;
 
     final url = Uri.parse('$baseUrl/api/v1/delivery/orders/$orderId');
-    final headers = await _getHeaders();
 
     try {
-      final response = await http.get(url, headers: headers).timeout(receiveTimeout);
+      final response = await _authGet(url);
       if (response.statusCode >= 200 && response.statusCode < 300) {
         final decoded = jsonDecode(response.body);
         Map<String, dynamic> data = {};
@@ -355,10 +452,7 @@ class ApiService {
     final encodedPhone = Uri.encodeQueryComponent(phone);
     final url = Uri.parse('$baseUrl/api/v1/delivery/orders/$orderId/accept?phone=$encodedPhone');
     try {
-      final headers = await _getHeaders();
-      final response = await http
-          .post(url, headers: headers, body: jsonEncode({'phone': phone}))
-          .timeout(timeoutDuration);
+      final response = await _authPost(url, jsonEncode({'phone': phone}));
       if (response.statusCode >= 200 && response.statusCode < 300) {
         final decoded = jsonDecode(response.body);
         OrderModel? order;
@@ -401,14 +495,10 @@ class ApiService {
     final encodedReason = Uri.encodeQueryComponent(reason);
     final url = Uri.parse('$baseUrl/api/v1/delivery/orders/$orderId/decline?phone=$encodedPhone&reason=$encodedReason');
     try {
-      final headers = await _getHeaders();
-      final response = await http
-          .post(
+      final response = await _authPost(
             url,
-            headers: headers,
-            body: jsonEncode({'phone': phone, 'reason': reason}),
-          )
-          .timeout(timeoutDuration);
+            jsonEncode({'phone': phone, 'reason': reason}),
+          );
       if (response.statusCode >= 200 && response.statusCode < 300) {
         return {
           'success': true,
@@ -438,12 +528,11 @@ class ApiService {
   static Future<Map<String, dynamic>> createDoorstepRazorpayQr(String orderId, {String? otp}) async {
     final url = Uri.parse('$baseUrl/api/v1/payments/razorpay/doorstep/$orderId');
     try {
-      final headers = await _getHeaders();
       final body = jsonEncode({
         if (otp != null && otp.isNotEmpty) 'otp': otp,
         if (otp != null && otp.isNotEmpty) 'deliveryOtp': otp,
       });
-      final response = await http.post(url, headers: headers, body: body).timeout(timeoutDuration);
+      final response = await _authPost(url, body);
       final data = jsonDecode(response.body);
       final isSuccess = response.statusCode >= 200 && response.statusCode < 300;
 
@@ -464,8 +553,7 @@ class ApiService {
   static Future<Map<String, dynamic>> refreshDoorstepRazorpayQr(String orderId) async {
     final url = Uri.parse('$baseUrl/api/v1/payments/razorpay/doorstep/$orderId/refresh');
     try {
-      final headers = await _getHeaders();
-      final response = await http.post(url, headers: headers).timeout(timeoutDuration);
+      final response = await _authPost(url, null);
       final data = jsonDecode(response.body);
       final isSuccess = response.statusCode >= 200 && response.statusCode < 300;
 
@@ -485,10 +573,7 @@ class ApiService {
   static Future<Map<String, dynamic>> verifyDeliveryOtp(String orderId, String otp) async {
     final url = Uri.parse('$baseUrl/api/v1/delivery/orders/$orderId/verify-delivery-otp');
     try {
-      final headers = await _getHeaders();
-      final response = await http
-          .post(url, headers: headers, body: jsonEncode({'otp': otp, 'deliveryOtp': otp}))
-          .timeout(timeoutDuration);
+      final response = await _authPost(url, jsonEncode({'otp': otp, 'deliveryOtp': otp}));
 
       final data = jsonDecode(response.body);
       final isSuccess = response.statusCode >= 200 && response.statusCode < 300;
@@ -518,7 +603,6 @@ class ApiService {
     }
 
     final url = Uri.parse('$baseUrl/api/v1/delivery/orders/$orderId/status');
-    final headers = await _getHeaders();
 
     final Map<String, dynamic> payload = {
       'status': status,
@@ -530,7 +614,7 @@ class ApiService {
     };
 
     try {
-      final response = await http.patch(url, headers: headers, body: jsonEncode(payload)).timeout(timeoutDuration);
+      final response = await _authPatch(url, jsonEncode(payload));
       if (response.statusCode >= 200 && response.statusCode < 300) {
         return {
           'success': true,
@@ -560,8 +644,7 @@ class ApiService {
   static Future<List<Map<String, dynamic>>> getNotifications(String phone) async {
     final url = Uri.parse('$baseUrl/api/v1/notifications?recipientType=DELIVERY_PARTNER&recipientId=${Uri.encodeQueryComponent(phone)}');
     try {
-      final headers = await _getHeaders();
-      final response = await http.get(url, headers: headers).timeout(receiveTimeout);
+      final response = await _authGet(url);
       if (response.statusCode >= 200 && response.statusCode < 300) {
         final decoded = jsonDecode(response.body);
         List list = decoded is List ? decoded : (decoded['data'] ?? decoded['notifications'] ?? []);
@@ -577,8 +660,7 @@ class ApiService {
   static Future<int> getUnreadNotificationCount(String phone) async {
     final url = Uri.parse('$baseUrl/api/v1/notifications/unread-count?recipientType=DELIVERY_PARTNER&recipientId=${Uri.encodeQueryComponent(phone)}');
     try {
-      final headers = await _getHeaders();
-      final response = await http.get(url, headers: headers).timeout(timeoutDuration);
+      final response = await _authGet(url);
       if (response.statusCode >= 200 && response.statusCode < 300) {
         final decoded = jsonDecode(response.body);
         if (decoded is Map && decoded.containsKey('count')) {
@@ -599,8 +681,7 @@ class ApiService {
   static Future<bool> markNotificationRead(String notificationId) async {
     final url = Uri.parse('$baseUrl/api/v1/notifications/$notificationId/read');
     try {
-      final headers = await _getHeaders();
-      final response = await http.patch(url, headers: headers).timeout(timeoutDuration);
+      final response = await _authPatch(url, null);
       return response.statusCode >= 200 && response.statusCode < 300;
     } catch (_) {
       return false;
@@ -611,8 +692,7 @@ class ApiService {
   static Future<bool> markAllNotificationsRead(String phone) async {
     final url = Uri.parse('$baseUrl/api/v1/notifications/mark-all-read?recipientType=DELIVERY_PARTNER&recipientId=${Uri.encodeQueryComponent(phone)}');
     try {
-      final headers = await _getHeaders();
-      final response = await http.patch(url, headers: headers).timeout(timeoutDuration);
+      final response = await _authPatch(url, null);
       return response.statusCode >= 200 && response.statusCode < 300;
     } catch (_) {
       return false;
@@ -623,7 +703,6 @@ class ApiService {
   static Future<bool> registerFcmToken(String phone, String fcmToken) async {
     final url = Uri.parse('$baseUrl/api/v1/notifications/fcm-token');
     try {
-      final headers = await _getHeaders();
       final body = jsonEncode({
         'userId': phone,
         'userType': 'DELIVERY_PARTNER',
@@ -632,7 +711,7 @@ class ApiService {
         'fcmToken': fcmToken,
         'deviceType': 'ANDROID',
       });
-      final response = await http.post(url, headers: headers, body: body).timeout(timeoutDuration);
+      final response = await _authPost(url, body);
       return response.statusCode >= 200 && response.statusCode < 300;
     } catch (_) {
       return false;
@@ -705,6 +784,16 @@ class ApiService {
               }
             }
           }
+        } else if (response.statusCode == 401) {
+          if (await _refreshToken()) {
+            // Immediately retry connecting if refresh succeeded
+            client.close();
+            continue;
+          } else {
+            await logout();
+            client.close();
+            return;
+          }
         }
       } catch (_) {
         // Retry on error
@@ -735,8 +824,7 @@ class ApiService {
   static Future<Map<String, dynamic>?> getRiderEarningsByPhone(String phone) async {
     final url = Uri.parse('$baseUrl/api/v1/admin/accounting/riders/by-phone?phone=${Uri.encodeQueryComponent(phone)}');
     try {
-      final headers = await _getHeaders();
-      final response = await http.get(url, headers: headers).timeout(receiveTimeout);
+      final response = await _authGet(url);
       if (response.statusCode >= 200 && response.statusCode < 300) {
         final decoded = jsonDecode(response.body);
         if (decoded is! Map<String, dynamic>) return null;
@@ -760,8 +848,7 @@ class ApiService {
   static Future<Map<String, dynamic>> getCodWallet() async {
     final url = Uri.parse('$baseUrl/api/v1/delivery/wallet');
     try {
-      final headers = await _getHeaders();
-      final response = await http.get(url, headers: headers).timeout(receiveTimeout);
+      final response = await _authGet(url);
       if (response.statusCode >= 200 && response.statusCode < 300) {
         final decoded = jsonDecode(response.body);
         return decoded is Map<String, dynamic> ? decoded : {};
@@ -772,11 +859,14 @@ class ApiService {
     }
   }
 
+  // 8. Cities
+
   // GET /api/cities
   static Future<List<CityModel>> getCities() async {
     final url = Uri.parse('$baseUrl/api/cities');
     try {
-      final headers = await _getHeaders();
+      // Intentionally public request
+      final headers = {'Accept': 'application/json'};
       final response = await http.get(url, headers: headers).timeout(receiveTimeout);
       if (response.statusCode >= 200 && response.statusCode < 300) {
         final decoded = jsonDecode(response.body);
