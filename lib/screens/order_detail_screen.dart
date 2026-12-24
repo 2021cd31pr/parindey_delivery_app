@@ -1055,16 +1055,6 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                                 ],
                               ),
                               const SizedBox(height: 14),
-                              OutlinedButton.icon(
-                                style: OutlinedButton.styleFrom(
-                                  foregroundColor: primaryColor,
-                                  side: const BorderSide(color: primaryColor),
-                                  padding: const EdgeInsets.symmetric(vertical: 12),
-                                ),
-                                onPressed: _showPaymentQrDialog,
-                                icon: const Icon(Icons.qr_code_2_rounded),
-                                label: const Text('Generate Dynamic Payment QR Code'),
-                              ),
                             ],
                           ),
                         ),

@@ -1314,25 +1314,34 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                     // Bottom Row: Wallet Icon + Amount + Mode | View Details ->
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      crossAxisAlignment: CrossAxisAlignment.center,
                       children: [
-                        Row(
-                          children: [
-                            const Icon(Icons.account_balance_wallet_outlined, color: Color(0xFF0F5128), size: 20),
-                            const SizedBox(width: 6),
-                            Text(
-                              '₹${order.totalAmount.toStringAsFixed(2)} • ${order.paymentMethod.replaceAll("_", " ")}',
-                              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: const Color(0xFF0B192C)),
-                            ),
-                          ],
+                        Expanded(
+                          child: Row(
+                            children: [
+                              const Icon(Icons.account_balance_wallet_outlined, color: Color(0xFF1A365D), size: 20),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: Text(
+                                  '₹${order.totalAmount.toStringAsFixed(2)} • ${order.paymentMethod.replaceAll("_", " ")}',
+                                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Color(0xFF0B192C)),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
+                        const SizedBox(width: 8),
                         const Row(
+                          mainAxisSize: MainAxisSize.min,
                           children: [
                             Text(
                               'View Details',
-                              style: TextStyle(color: Color(0xFF0F5128), fontWeight: FontWeight.bold, fontSize: 13),
+                              style: TextStyle(color: Color(0xFF1A365D), fontWeight: FontWeight.bold, fontSize: 13),
                             ),
                             SizedBox(width: 2),
-                            Icon(Icons.arrow_forward_rounded, color: Color(0xFF0F5128), size: 16),
+                            Icon(Icons.arrow_forward_rounded, color: Color(0xFF1A365D), size: 16),
                           ],
                         ),
                       ],
