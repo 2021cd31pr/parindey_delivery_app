@@ -234,7 +234,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                 const Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Icon(Icons.qr_code_2_rounded, color: Color(0xFF38B000), size: 28),
+                    Icon(Icons.qr_code_2_rounded, color: Color(0xFF1A365D), size: 28),
                     SizedBox(width: 8),
                     Text(
                       'Doorstep Payment QR Code',
@@ -294,7 +294,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                   decoration: BoxDecoration(
-                    color: Colors.green[50],
+                    color: const Color(0xFFFFF9F2),
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: Row(
@@ -303,7 +303,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                       const Text('Amount to Collect:', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 15)),
                       Text(
                         '₹${_order!.totalAmount.toStringAsFixed(2)}',
-                        style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: Color(0xFF38B000)),
+                        style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: Color(0xFF1A365D)),
                       ),
                     ],
                   ),
@@ -314,7 +314,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                   width: double.infinity,
                   child: ElevatedButton(
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFF38B000),
+                      backgroundColor: const Color(0xFF1A365D),
                       padding: const EdgeInsets.symmetric(vertical: 14),
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                     ),
@@ -371,10 +371,10 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                     Container(
                       padding: const EdgeInsets.all(10),
                       decoration: BoxDecoration(
-                        color: Colors.green[50],
+                        color: const Color(0xFFFFF9F2),
                         shape: BoxShape.circle,
                       ),
-                      child: const Icon(Icons.security_rounded, color: Color(0xFF38B000), size: 28),
+                      child: const Icon(Icons.security_rounded, color: Color(0xFF1A365D), size: 28),
                     ),
                     const SizedBox(width: 12),
                     Expanded(
@@ -489,7 +489,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                     decoration: BoxDecoration(
                       color: Colors.white,
                       borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: Colors.green[300]!, width: 1.5),
+                      border: Border.all(color: const Color(0xFF1A365D)!, width: 1.5),
                     ),
                     child: Column(
                       children: [
@@ -498,7 +498,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                             qrImageUrl!,
                             height: 180,
                             fit: BoxFit.contain,
-                            errorBuilder: (_, __, ___) => const Icon(Icons.qr_code_2, size: 140, color: Colors.green),
+                            errorBuilder: (_, __, ___) => const Icon(Icons.qr_code_2, size: 140, color: const Color(0xFF1A365D)),
                           )
                         else
                           QrImageView(
@@ -508,7 +508,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                         const SizedBox(height: 10),
                         Text(
                           'Amount to Pay: ₹${((amountPaise ?? (_order!.totalAmount * 100).toInt()) / 100.0).toStringAsFixed(2)}',
-                          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFF38B000)),
+                          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFF1A365D)),
                         ),
                         const SizedBox(height: 6),
                         Row(
@@ -516,7 +516,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                           children: [
                             Icon(
                               paymentStatus == 'PAID' ? Icons.check_circle : Icons.sync,
-                              color: paymentStatus == 'PAID' ? Colors.green : Colors.amber,
+                              color: paymentStatus == 'PAID' ? const Color(0xFF1A365D) : Colors.amber,
                               size: 18,
                             ),
                             const SizedBox(width: 6),
@@ -526,7 +526,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                                   : 'Waiting for Customer UPI Payment...',
                               style: TextStyle(
                                 fontWeight: FontWeight.bold,
-                                color: paymentStatus == 'PAID' ? const Color(0xFF2E7D32) : Colors.amber[800],
+                                color: paymentStatus == 'PAID' ? const Color(0xFF1A365D) : Colors.amber[800],
                               ),
                             ),
                           ],
@@ -542,7 +542,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                   // Issue Doorstep Razorpay QR Button
                   ElevatedButton.icon(
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFF38B000),
+                      backgroundColor: const Color(0xFF1A365D),
                       foregroundColor: Colors.white,
                       padding: const EdgeInsets.symmetric(vertical: 16),
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
@@ -601,7 +601,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                   // Mark Delivered Button
                   ElevatedButton(
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFF38B000),
+                      backgroundColor: const Color(0xFF1A365D),
                       padding: const EdgeInsets.symmetric(vertical: 16),
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                     ),
@@ -634,7 +634,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                               ScaffoldMessenger.of(context).showSnackBar(
                                 SnackBar(
                                   content: Text(res['message'] ?? 'Order marked as Delivered successfully!'),
-                                  backgroundColor: Colors.green,
+                                  backgroundColor: const Color(0xFF1A365D),
                                   duration: const Duration(seconds: 3),
                                 ),
                               );
@@ -683,7 +683,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(res['message'] ?? 'Order status updated to ${newStatus.replaceAll("_", " ")}'),
-          backgroundColor: Colors.green,
+          backgroundColor: const Color(0xFF1A365D),
           duration: const Duration(seconds: 3),
         ),
       );
@@ -731,10 +731,10 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
   Color _getStatusColor(String status) {
     switch (status.toUpperCase()) {
       case 'OUT_FOR_DELIVERY':
-        return const Color(0xFF2E7D32)!;
+        return const Color(0xFF1A365D)!;
       case 'DELIVERED':
       case 'COMPLETED':
-        return const Color(0xFF38B000)!;
+        return const Color(0xFF1A365D)!;
       case 'ASSIGNED':
       case 'ACCEPTED':
         return Colors.blue[700]!;
@@ -742,13 +742,13 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
       case 'REJECTED':
         return Colors.red[700]!;
       default:
-        return const Color(0xFF38B000);
+        return const Color(0xFF1A365D);
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    const primaryColor = Color(0xFF38B000);
+    const primaryColor = Color(0xFF1A365D);
 
     final isDelivered = _order != null &&
         (_order!.status.toUpperCase() == 'DELIVERED' || _order!.status.toUpperCase() == 'COMPLETED');
@@ -847,7 +847,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                                   Container(
                                     padding: const EdgeInsets.all(6),
                                     decoration: BoxDecoration(
-                                      color: Colors.green[50],
+                                      color: const Color(0xFFFFF9F2),
                                       shape: BoxShape.circle,
                                     ),
                                     child: const Icon(Icons.storefront, color: primaryColor),
@@ -1112,7 +1112,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                                   Expanded(
                                     child: ElevatedButton.icon(
                                       style: ElevatedButton.styleFrom(
-                                        backgroundColor: const Color(0xFF38B000),
+                                        backgroundColor: const Color(0xFF1A365D),
                                         foregroundColor: Colors.white,
                                         padding: const EdgeInsets.symmetric(vertical: 14),
                                       ),
@@ -1141,7 +1141,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                         if (_order!.status.toUpperCase() != 'OUT_FOR_DELIVERY') ...[
                           ElevatedButton(
                             style: ElevatedButton.styleFrom(
-                              backgroundColor: const Color(0xFF38B000),
+                              backgroundColor: const Color(0xFF1A365D),
                               padding: const EdgeInsets.symmetric(vertical: 16),
                               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                             ),
@@ -1169,7 +1169,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
 
                         ElevatedButton.icon(
                           style: ElevatedButton.styleFrom(
-                            backgroundColor: const Color(0xFF38B000),
+                            backgroundColor: const Color(0xFF1A365D),
                             foregroundColor: Colors.white,
                             padding: const EdgeInsets.symmetric(vertical: 16),
                             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
@@ -1192,18 +1192,18 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                         Container(
                           padding: const EdgeInsets.all(16),
                           decoration: BoxDecoration(
-                            color: Colors.green[50],
+                            color: const Color(0xFFFFF9F2),
                             borderRadius: BorderRadius.circular(12),
-                            border: Border.all(color: Colors.green[300]!),
+                            border: Border.all(color: const Color(0xFF1A365D)!),
                           ),
                           child: const Row(
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [
-                              Icon(Icons.task_alt, color: Colors.green, size: 26),
+                              Icon(Icons.task_alt, color: const Color(0xFF1A365D), size: 26),
                               SizedBox(width: 10),
                               Text(
                                 'Order Completed & Delivered',
-                                style: TextStyle(color: Colors.green, fontWeight: FontWeight.bold, fontSize: 16),
+                                style: TextStyle(color: const Color(0xFF1A365D), fontWeight: FontWeight.bold, fontSize: 16),
                               ),
                             ],
                           ),
