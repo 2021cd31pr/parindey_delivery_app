@@ -530,6 +530,31 @@ class ApiService {
     }
   }
 
+  // POST /api/v1/delivery/orders/{orderId}/verify-restaurant-handover-otp
+  static Future<Map<String, dynamic>> verifyRestaurantHandoverOtp(String orderId, String otp) async {
+    final url = Uri.parse('$baseUrl/api/v1/delivery/orders/$orderId/verify-restaurant-handover-otp');
+    try {
+      final response = await _authPost(url, jsonEncode({'otp': otp}));
+      final data = jsonDecode(response.body);
+      final isSuccess = response.statusCode >= 200 && response.statusCode < 300;
+
+      if (isSuccess) {
+        return {'success': true, 'message': 'Order picked up successfully!'};
+      }
+
+      String msg = data['message']?.toString() ?? data['error']?.toString() ?? 'Failed to verify restaurant OTP';
+      if (response.statusCode == 400) {
+        msg = 'Invalid restaurant handover OTP';
+      } else if (response.statusCode == 409) {
+        msg = 'Restaurant handover OTP verification is required before pickup';
+      }
+
+      return {'success': false, 'message': msg};
+    } catch (e) {
+      return {'success': false, 'message': 'Network error verifying restaurant OTP: $e'};
+    }
+  }
+
   // 5. Doorstep Razorpay UPI Payment Collection
 
   // POST /api/v1/payments/razorpay/doorstep/{orderId}

@@ -668,6 +668,137 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
     });
   }
 
+  void _promptRestaurantHandover() {
+    if (_order == null) return;
+    final otpController = TextEditingController();
+    String? dialogError;
+    bool isSubmitting = false;
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: const Color(0xFFFFF9F2),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (context, setModalState) {
+          return Padding(
+            padding: EdgeInsets.only(
+              bottom: MediaQuery.of(context).viewInsets.bottom + 24,
+              top: 16,
+              left: 20,
+              right: 20,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text(
+                      'Restaurant Handover OTP',
+                      style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFF1A365D)),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.close),
+                      onPressed: () => Navigator.pop(ctx),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                const Text(
+                  'Ask the restaurant for the 4-digit handover OTP to confirm order pickup.',
+                  style: TextStyle(fontSize: 13, color: Color(0xFF0B192C)),
+                ),
+                const SizedBox(height: 16),
+                
+                if (dialogError != null) ...[
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: Colors.red[50],
+                      border: Border.all(color: Colors.red[300]!),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Text(
+                      dialogError!,
+                      style: const TextStyle(color: Colors.red, fontSize: 13, fontWeight: FontWeight.w500),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                ],
+
+                TextFormField(
+                  controller: otpController,
+                  autofocus: true,
+                  keyboardType: TextInputType.number,
+                  maxLength: 4,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(fontSize: 26, letterSpacing: 12, fontWeight: FontWeight.bold),
+                  decoration: InputDecoration(
+                    hintText: '••••',
+                    counterText: '',
+                    prefixIcon: const Icon(Icons.storefront, color: Color(0xFF1A365D)),
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
+                  onChanged: (val) {
+                    if (dialogError != null) setModalState(() => dialogError = null);
+                  },
+                ),
+                const SizedBox(height: 24),
+                ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFF1A365D),
+                    padding: const EdgeInsets.symmetric(vertical: 16),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
+                  onPressed: (otpController.text.trim().length == 4 && !isSubmitting)
+                      ? () async {
+                          setModalState(() {
+                            isSubmitting = true;
+                            dialogError = null;
+                          });
+
+                          final otp = otpController.text.trim();
+                          final res = await ApiService.verifyRestaurantHandoverOtp(_order!.id, otp);
+
+                          if (!mounted) return;
+
+                          if (res['success'] == true) {
+                            Navigator.pop(ctx);
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(res['message'] ?? 'Order picked up successfully! Route to customer.'),
+                                backgroundColor: const Color(0xFF1A365D),
+                                duration: const Duration(seconds: 3),
+                              ),
+                            );
+                            _fetchDetail(silent: true, force: true);
+                          } else {
+                            setModalState(() {
+                              isSubmitting = false;
+                              dialogError = res['message'] ?? 'Invalid restaurant handover OTP';
+                            });
+                          }
+                        }
+                      : null,
+                  child: isSubmitting
+                      ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
+                      : const Text(
+                          'CONFIRM PICKUP',
+                          style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Colors.white),
+                        ),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+
   Future<void> _performStatusUpdate(String newStatus) async {
     setState(() => _isUpdatingStatus = true);
 
@@ -1145,7 +1276,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                               padding: const EdgeInsets.symmetric(vertical: 16),
                               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                             ),
-                            onPressed: _isUpdatingStatus ? null : () => _performStatusUpdate('OUT_FOR_DELIVERY'),
+                            onPressed: _isUpdatingStatus ? null : _promptRestaurantHandover,
                             child: _isUpdatingStatus
                                 ? const SizedBox(
                                     height: 20,
