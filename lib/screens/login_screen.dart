@@ -21,8 +21,9 @@ class _LoginScreenState extends State<LoginScreen> {
   bool _isLoading = false;
   String? _errorMessage;
 
-  void _requestOtp() {
-    if (_phoneController.text.trim().length < 10) {
+  void _requestOtp() async {
+    final phone = _phoneController.text.trim();
+    if (phone.length < 10) {
       setState(() {
         _errorMessage = 'Please enter a valid 10-digit mobile number';
       });
@@ -34,21 +35,56 @@ class _LoginScreenState extends State<LoginScreen> {
       _errorMessage = null;
     });
 
-    Future.delayed(const Duration(milliseconds: 600), () {
-      if (mounted) {
-        setState(() {
-          _isLoading = false;
-          _otpSent = true;
-          _otpController.text = '123456';
-        });
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('OTP sent successfully. Master OTP for testing is 123456.'),
-            backgroundColor: Color(0xFF1A365D),
-          ),
-        );
-      }
+    final res = await ApiService.sendOtp(phone);
+    if (!mounted) return;
+
+    setState(() {
+      _isLoading = false;
     });
+
+    if (res['success'] == true) {
+      setState(() {
+        _otpSent = true;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(res['message']?.toString() ?? 'OTP sent successfully.'),
+          backgroundColor: const Color(0xFF1A365D),
+        ),
+      );
+    } else {
+      if (res['statusCode'] == 403 && (res['message']?.toString().toLowerCase().contains('wallet') ?? false)) {
+        _showWalletFullDialog(res['message']?.toString() ?? 'Your floating wallet limit is full. Please settle your collected cash before accepting new deliveries.');
+      } else {
+        setState(() {
+          _errorMessage = res['message']?.toString() ?? 'Failed to send OTP';
+        });
+      }
+    }
+  }
+
+  void _showWalletFullDialog(String message) {
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        title: Row(
+          children: [
+            const Icon(Icons.warning_amber_rounded, color: Colors.red),
+            const SizedBox(width: 8),
+            const Expanded(child: Text('ID Disabled')),
+          ],
+        ),
+        content: Text(message),
+        actions: [
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF1A365D)),
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('OK', style: TextStyle(color: Colors.white)),
+          ),
+        ],
+      ),
+    );
   }
 
   void _verifyOtpAndLogin() async {
@@ -94,12 +130,16 @@ class _LoginScreenState extends State<LoginScreen> {
       );
     } else {
       final msg = res['message']?.toString() ?? 'Login failed';
-      setState(() {
-        _errorMessage = msg;
-      });
+      if (res['statusCode'] == 403 && msg.toLowerCase().contains('wallet')) {
+        _showWalletFullDialog(msg);
+      } else {
+        setState(() {
+          _errorMessage = msg;
+        });
 
-      if (msg.toLowerCase().contains('not registered') || msg.toLowerCase().contains('signup')) {
-        _promptRegistration(phone);
+        if (msg.toLowerCase().contains('not registered') || msg.toLowerCase().contains('signup')) {
+          _promptRegistration(phone);
+        }
       }
     }
   }

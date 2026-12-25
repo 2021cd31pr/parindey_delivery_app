@@ -277,7 +277,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
       if (eventType == 'PING' || eventType == 'HEARTBEAT' || eventType == 'KEEP_ALIVE') {
         return;
       }
-      if (eventType == 'INIT' || eventType == 'NOTIFICATION' || eventType == 'RIDER_DATA_CHANGED') {
+      if (eventType == 'INIT' || eventType == 'NOTIFICATION' || eventType == 'RIDER_DATA_CHANGED' || eventType == 'FLOATING_WALLET_FULL') {
         if (mounted) {
           _fetchUnreadCount();
           _fetchOrders(force: true);
@@ -1018,15 +1018,41 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         const Text(
-                          'Floating wallet limit full',
-                          style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 15),
+                          'Your floating wallet is full (₹1,000 limit reached). Your ID is disabled.',
+                          style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14),
                         ),
-                        const SizedBox(height: 4),
-                        Text(
-                          'Please settle your collected cash before accepting new deliveries.\nCollected: ₹${((_unsettledCollectionPaise ?? 0) / 100).toStringAsFixed(2)} / Limit: ₹${((_settlementLimitPaise ?? 0) / 100).toStringAsFixed(2)}',
-                          style: const TextStyle(color: Colors.white, fontSize: 13),
+                        const SizedBox(height: 6),
+                        const Text(
+                          'Please empty your wallet and clear payment with Admin to get orders.',
+                          style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w500),
+                        ),
+                        const SizedBox(height: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                          decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(4)),
+                          child: Text(
+                            'Balance: ₹${((_unsettledCollectionPaise ?? 0) / 100).toStringAsFixed(0)} / ₹${((_settlementLimitPaise ?? 100000) / 100).toStringAsFixed(0)}',
+                            style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12),
+                          ),
                         ),
                       ],
+                    ),
+                  ),
+                ],
+              ),
+            )
+          else if (_unsettledCollectionPaise != null && (_settlementLimitPaise ?? 100000) > 0)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+              color: Colors.orange[50],
+              child: Row(
+                children: [
+                  Icon(Icons.account_balance_wallet_outlined, color: Colors.orange[800], size: 16),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Floating Wallet: ₹${(_unsettledCollectionPaise! / 100).toStringAsFixed(0)} / ₹${((_settlementLimitPaise ?? 100000) / 100).toStringAsFixed(0)} (Remaining: ₹${(((_settlementLimitPaise ?? 100000) - _unsettledCollectionPaise!) / 100).toStringAsFixed(0)})',
+                      style: TextStyle(color: Colors.orange[900], fontSize: 11, fontWeight: FontWeight.bold),
                     ),
                   ),
                 ],

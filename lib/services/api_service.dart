@@ -144,6 +144,7 @@ class ApiService {
         'success': response.statusCode >= 200 && response.statusCode < 300,
         'message': data is Map ? (data['message'] ?? 'OTP sent') : 'OTP sent',
         'data': data,
+        'statusCode': response.statusCode,
       };
     } catch (e) {
       return {'success': false, 'message': 'Network timeout or error: $e'};
