@@ -47,6 +47,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
   // Notification State
   int _unreadNotificationCount = 0;
   int? _unsettledCollectionPaise;
+  int? _settlementLimitPaise;
   bool _settlementRequired = false;
   List<Map<String, dynamic>> _notifications = [];
   StreamSubscription? _sseSubscription;
@@ -79,6 +80,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
         _fetchOrders(force: false);
         _loadPartnerInfo();
         _fetchUnreadCount();
+        _fetchWallet();
       }
     });
   }
@@ -221,6 +223,9 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
     if (fetchedName != null && fetchedName.isNotEmpty) {
       await prefs.setString('partner_name', fetchedName);
     }
+    
+    _fetchWallet();
+
     if (!mounted) return;
     setState(() {
       if (fetchedName != null && fetchedName.isNotEmpty) {
@@ -427,10 +432,14 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
     setState(() => _processingOfferIds.remove(order.id));
 
     final success = res['success'] == true;
+    if (!success && res['statusCode'] == 409 && (res['message']?.toString().toLowerCase().contains('wallet') ?? false)) {
+      _fetchWallet();
+    }
+    
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text(res['message']?.toString() ?? 'Order accepted successfully'),
-        backgroundColor: success ? const Color(0xFF38B000) : Colors.red[700],
+        content: Text(res['message']?.toString() ?? (success ? 'Order accepted successfully' : 'Failed to accept order')),
+        backgroundColor: success ? const Color(0xFF1A365D) : const Color(0xFFD42B2B),
         duration: const Duration(seconds: 3),
       ),
     );
@@ -481,29 +490,58 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
     return success;
   }
 
+  Future<void> _fetchWallet() async {
+    final wallet = await ApiService.getCodWallet();
+    if (mounted) {
+      setState(() {
+        if (wallet.containsKey('unsettledPaise')) {
+          _unsettledCollectionPaise = (wallet['unsettledPaise'] as num?)?.toInt() ?? _unsettledCollectionPaise;
+        }
+        if (wallet.containsKey('settlementLimitPaise')) {
+          _settlementLimitPaise = (wallet['settlementLimitPaise'] as num?)?.toInt();
+        }
+        if (wallet.containsKey('settlementRequired')) {
+          _settlementRequired = wallet['settlementRequired'] == true;
+        }
+      });
+    }
+  }
+
   void _toggleAvailability(bool value) async {
     setState(() => _isTogglingAvailability = true);
-    await ApiService.updateAvailability(widget.phone, value);
+    final res = await ApiService.updateAvailability(widget.phone, value);
     if (mounted) {
       setState(() {
         _isTogglingAvailability = false;
-        _isAvailable = value;
       });
 
-      if (_isAvailable) {
-        _initGpsTracking();
-      } else {
-        _positionStreamSubscription?.cancel();
-        setState(() => _isGpsActive = false);
-      }
+      if (res['success'] == true) {
+        setState(() => _isAvailable = value);
+        if (_isAvailable) {
+          _initGpsTracking();
+        } else {
+          _positionStreamSubscription?.cancel();
+          setState(() => _isGpsActive = false);
+        }
 
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(_isAvailable ? 'You are now ONLINE — Live Location Active' : 'You are now OFFLINE — Location Sync Stopped'),
-          backgroundColor: _isAvailable ? Colors.green : Colors.grey[700],
-          duration: const Duration(seconds: 2),
-        ),
-      );
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(_isAvailable ? 'You are now ONLINE — Live Location Active' : 'You are now OFFLINE — Location Sync Stopped'),
+            backgroundColor: _isAvailable ? const Color(0xFF1A365D) : Colors.grey[700],
+            duration: const Duration(seconds: 2),
+          ),
+        );
+      } else {
+        if (res['statusCode'] == 409 && (res['message']?.toString().toLowerCase().contains('wallet') ?? false)) {
+          _fetchWallet();
+        }
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(res['message']?.toString() ?? 'Failed to update availability'),
+            backgroundColor: const Color(0xFFD42B2B),
+          ),
+        );
+      }
     }
   }
 
@@ -969,16 +1007,26 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
 
           if (_settlementRequired)
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-              color: Colors.red[800],
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              color: const Color(0xFFD42B2B),
               child: Row(
                 children: [
-                  const Icon(Icons.warning_amber_rounded, color: Colors.white, size: 22),
-                  const SizedBox(width: 10),
+                  const Icon(Icons.account_balance_wallet, color: Colors.white, size: 28),
+                  const SizedBox(width: 12),
                   Expanded(
-                    child: Text(
-                      'Cash Settlement Required! Pending: ₹${((_unsettledCollectionPaise ?? 0) / 100).toStringAsFixed(2)}',
-                      style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Floating wallet limit full',
+                          style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 15),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          'Please settle your collected cash before accepting new deliveries.\nCollected: ₹${((_unsettledCollectionPaise ?? 0) / 100).toStringAsFixed(2)} / Limit: ₹${((_settlementLimitPaise ?? 0) / 100).toStringAsFixed(2)}',
+                          style: const TextStyle(color: Colors.white, fontSize: 13),
+                        ),
+                      ],
                     ),
                   ),
                 ],

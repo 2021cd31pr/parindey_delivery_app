@@ -324,7 +324,7 @@ class ApiService {
   }
 
   // PATCH /api/v1/delivery/availability?phone=...&available=true|false
-  static Future<bool> updateAvailability(String phone, bool isAvailable) async {
+  static Future<Map<String, dynamic>> updateAvailability(String phone, bool isAvailable) async {
     final url = Uri.parse('$baseUrl/api/v1/delivery/availability?phone=${Uri.encodeQueryComponent(phone)}&available=$isAvailable');
     try {
       final response = await _authPatch(
@@ -335,9 +335,17 @@ class ApiService {
               'available': isAvailable,
             }),
           );
-      return response.statusCode >= 200 && response.statusCode < 300;
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        return {'success': true, 'message': 'Availability updated'};
+      }
+      String msg = 'Failed to update status';
+      try {
+        final data = jsonDecode(response.body);
+        msg = data['message'] ?? data['error'] ?? msg;
+      } catch (_) {}
+      return {'success': false, 'statusCode': response.statusCode, 'message': msg};
     } catch (_) {
-      return false;
+      return {'success': false, 'message': 'Network error'};
     }
   }
 
