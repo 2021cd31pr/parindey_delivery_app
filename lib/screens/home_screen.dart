@@ -57,6 +57,8 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
   bool _isGpsActive = false;
   StreamSubscription<Position>? _positionStreamSubscription;
 
+  String _verificationStatus = 'VERIFIED';
+
   @override
   void initState() {
     super.initState();
@@ -232,6 +234,12 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
       _isAvailable = profile['available'] == true;
       _riderRating = (profile['rating'] as num?)?.toDouble() ?? 5.0;
       _riderRatingCount = (profile['ratingCount'] as num?)?.toInt() ?? 1;
+      _verificationStatus = profile['verificationStatus']?.toString().toUpperCase() ?? 'VERIFIED';
+      
+      if (_verificationStatus != 'VERIFIED') {
+        _isAvailable = false;
+        _orders = [];
+      }
     });
   }
 
@@ -924,6 +932,41 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
           ),
           const Divider(height: 1, thickness: 1),
 
+          if (_verificationStatus == 'PENDING')
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+              color: Colors.amber[100],
+              child: const Row(
+                children: [
+                  Icon(Icons.hourglass_empty, color: Colors.amber, size: 22),
+                  SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      'Verification pending. Your registration is under review. You can use your account after admin approval.',
+                      style: TextStyle(color: Colors.black87, fontWeight: FontWeight.bold, fontSize: 13),
+                    ),
+                  ),
+                ],
+              ),
+            )
+          else if (_verificationStatus == 'REJECTED')
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+              color: Colors.red[100],
+              child: const Row(
+                children: [
+                  Icon(Icons.error_outline, color: Colors.red, size: 22),
+                  SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      'Registration rejected. Please contact support for help.',
+                      style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold, fontSize: 13),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
           if (_settlementRequired)
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
@@ -1094,6 +1137,45 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
   Widget _buildOrderList(List<OrderModel> list, {required String emptyMessage}) {
     if (_isLoadingOrders && _orders.isEmpty) {
       return const Center(child: CircularProgressIndicator());
+    }
+
+    if (_verificationStatus == 'PENDING') {
+      return RefreshIndicator(
+        onRefresh: () => _fetchOrders(force: true),
+        child: SingleChildScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          child: Container(
+            height: 350,
+            alignment: Alignment.center,
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                const Icon(Icons.hourglass_empty, size: 64, color: Colors.amber),
+                const SizedBox(height: 12),
+                const Text(
+                  'Verification pending',
+                  style: TextStyle(color: Colors.black87, fontSize: 18, fontWeight: FontWeight.bold),
+                ),
+                const SizedBox(height: 8),
+                const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 24.0),
+                  child: Text(
+                    'Delivery orders will appear after your documents are verified.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: Colors.black54, fontSize: 14),
+                  ),
+                ),
+                const SizedBox(height: 24),
+                TextButton.icon(
+                  onPressed: () => _fetchOrders(force: true),
+                  icon: const Icon(Icons.refresh),
+                  label: const Text('Refresh Status'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
     }
 
     if (list.isEmpty) {

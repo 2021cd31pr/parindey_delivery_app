@@ -13,6 +13,7 @@ class DeliveryPartnerModel {
   final double? latitude;
   final double? longitude;
   final String? status;
+  final String verificationStatus;
 
   DeliveryPartnerModel({
     this.id,
@@ -27,6 +28,7 @@ class DeliveryPartnerModel {
     this.latitude,
     this.longitude,
     this.status,
+    this.verificationStatus = 'VERIFIED',
   });
 
   factory DeliveryPartnerModel.fromJson(Map<String, dynamic> json) {
@@ -43,6 +45,7 @@ class DeliveryPartnerModel {
       latitude: json['latitude'] != null ? double.tryParse(json['latitude'].toString()) : null,
       longitude: json['longitude'] != null ? double.tryParse(json['longitude'].toString()) : null,
       status: json['status']?.toString() ?? json['approvalStatus']?.toString(),
+      verificationStatus: json['verificationStatus']?.toString().toUpperCase() ?? 'VERIFIED',
     );
   }
 
